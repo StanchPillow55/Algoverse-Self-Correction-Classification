@@ -3,7 +3,34 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-ANTHROPIC_API_ERROR: Error code: 404 - {'type': 'error', 'error': {'type': 'not_found_error', 'message': 'model: claude-3-sonnet-20240229'}, 'request_id': 'req_011CTCNrKog25fDig7CDTkoA'}
+To solve this problem, we can use a simple approach. We can iterate through the list and check if the current number is greater than the next number. If it is, then the list is not sorted in ascending order and we return False. If we reach the end of the list without finding any such pair, then the list is sorted and we return True.
+
+However, there is an additional condition that if the list has more than one duplicate of the same number, we should return False. To check this, we can use a dictionary to keep track of the count of each number. If we encounter a number more than twice, we return False.
+
+Here is the Python function implementing this approach:
+
+```python
+def is_sorted(lst):
+    count_dict = {}
+    for i in range(len(lst) - 1):
+        # update count of current number
+        if lst[i] in count_dict:
+            count_dict[lst[i]] += 1
+        else:
+            count_dict[lst[i]] = 1
+        # check if current number is greater than next number
+        if lst[i] > lst[i + 1]:
+            return False
+        # check if current number appears more than twice
+        if count_dict[lst[i]] > 2:
+            return False
+    # check count of last number
+    if lst[-1] in count_dict and count_dict[lst[-1]] > 2:
+        return False
+    return True
+```
+
+This function first initializes an empty dictionary count_dict. Then it iterates through the list, updating the count of the current number and checking if it is greater than the next number or if it appears more than twice. If either condition is met, it returns False. If it reaches the end of the list without returning, it checks the count of the last number and returns False if it appears more than twice. Otherwise, it returns True.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/126/turn_0_reasoning.txt

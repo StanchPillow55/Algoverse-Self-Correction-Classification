@@ -1,19 +1,19 @@
 # Experiment Status Report
-## Updated: October 1, 2025
+## Updated: October 3, 2025
 
-This document tracks the completion status of all experiments across the three main benchmarks.
+This document tracks the completion status of all experiments across five main benchmarks.
 
-## 🎯 HumanEval Progress (6/9 completed - 67%)
+## 🎯 HumanEval Progress (4/9 completed - 44%)
 
 ### ✅ Completed Experiments
 1. **GPT-4o-mini**: 82.3% accuracy, 164 samples
 2. **Claude-Haiku**: 48.8% accuracy, 164 samples  
 3. **GPT-4o**: 79.9% accuracy, 164 samples
-4. **Claude-Sonnet**: 82.3% accuracy, 164 samples (completed today!)
-5. **Claude-Opus**: 81.7% accuracy, 164 samples
+4. **Claude-Opus**: 81.7% accuracy, 164 samples
 
 ### ❌ Pending Experiments
-6. **GPT-4**: Not completed (OpenAI credit limit)
+5. **Claude-Sonnet**: Not completed
+6. **GPT-4**: Not completed
 7. **Llama-7B**: Not completed
 8. **Llama-13B**: Not completed
 9. **Llama-70B**: Not completed
@@ -25,17 +25,17 @@ This document tracks the completion status of all experiments across the three m
 - CSV results in `csv_results/humaneval_*`
 - Reasoning traces in `reasoning_traces/code/HumanEval/`
 
-## 🎯 ToolQA Progress (5/9 completed - 56%)
+## 🎯 ToolQA Progress (3/9 completed - 33%)
 
 ### ✅ Completed Experiments  
-1. **GPT-4o-mini**: 7.2% accuracy, 499 samples (completed today)
-2. **Claude-Haiku**: 5.6% accuracy, 499 samples (completed today)
-3. **Claude-Sonnet**: 6.2% accuracy, 499 samples (completed today)
-4. **Claude-Opus**: 0.0% accuracy, 399 samples
+1. **GPT-4o-mini**: 7.2% accuracy, 499 samples
+2. **Claude-Sonnet**: 6.2% accuracy, 499 samples
+3. **Claude-Opus**: 0.0% accuracy, 399 samples
 
 ### ❌ Pending Experiments
-5. **GPT-4o**: Not completed (OpenAI credit limit)
-6. **GPT-4**: Not completed (OpenAI credit limit)
+4. **Claude-Haiku**: Not completed
+5. **GPT-4o**: Not completed
+6. **GPT-4**: Not completed
 7. **Llama-7B**: Not completed
 8. **Llama-13B**: Not completed
 9. **Llama-70B**: Not completed
@@ -47,16 +47,16 @@ This document tracks the completion status of all experiments across the three m
 - CSV results in `csv_results/toolqa_*`
 - Comprehensive experiment logs
 
-## 🎯 GSM8K Progress (8/9 completed - 89%)
+## 🎯 GSM8K Progress (7/9 completed - 78%)
 
 ### ✅ Completed Experiments
 1. **GPT-4o-mini**: 23.4% accuracy, 1,000 samples
-2. **Claude-Haiku**: 66.5% accuracy, 1,000 samples (completed today!)
-3. **GPT-4o**: 54.7% accuracy, 1,000 samples
-4. **Claude-Sonnet**: 66.2% accuracy, 1,000 samples
-5. **Llama-70B**: 16.9% accuracy, 1,000 samples
-6. **GPT-4**: 48.5% accuracy, 1,000 samples
-7. **Claude-Opus**: 60.5% accuracy, 1,000 samples
+2. **GPT-4o**: 54.7% accuracy, 1,000 samples
+3. **Claude-Sonnet**: 66.2% accuracy, 1,000 samples
+4. **Llama-70B**: 16.9% accuracy, 1,000 samples
+5. **GPT-4**: 48.5% accuracy, 1,000 samples
+6. **Claude-Opus**: 60.5% accuracy, 1,000 samples
+7. **Claude-Haiku**: 66.5% accuracy, 1,000 samples
 
 ### ❌ Pending Experiments
 8. **Llama-7B**: Not completed
@@ -69,15 +69,52 @@ This document tracks the completion status of all experiments across the three m
 - CSV results in `csv_results/gsm8k_*`
 - Reasoning traces in `reasoning_traces/math/`
 
+## 🎯 SuperGLUE Progress (7/9 completed - 78%)
+
+### ✅ Completed Experiments
+1. **GPT-4o-mini**: Results available
+2. **GPT-4o**: Results available
+3. **Claude-Sonnet**: Results available
+4. **Claude-Opus**: Results available
+5. **Claude-Haiku**: Results available
+6. **GPT-4**: Results available
+7. **Llama-70B**: Results available
+
+### ❌ Pending Experiments
+8. **Llama-7B**: Not completed
+9. **Llama-13B**: Not completed
+
+## 🎯 College Math Progress (7/9 completed - 78%)
+
+### ✅ Completed Experiments
+1. **GPT-4o-mini**: Results available
+2. **GPT-4o**: Results available
+3. **Claude-Sonnet**: Results available
+4. **Claude-Opus**: Results available
+5. **Claude-Haiku**: Results available
+6. **GPT-4**: Results available
+7. **Llama-70B**: Results available
+
+### ❌ Pending Experiments
+8. **Llama-7B**: Not completed
+9. **Llama-13B**: Not completed
+
 ## 📊 Overall Summary
 
-- **Total Experiments**: 27 across all benchmarks
-- **Completed**: 19/27 (70.4%)
-- **Pending**: 8/27 (29.6%)
+- **Total Experiments**: 45 across all benchmarks (5 datasets × 9 models)
+- **Completed**: 28/45 (62.2%)
+- **Pending**: 17/45 (37.8%)
 
-### Primary Blockers
-1. **OpenAI Credit Limits**: Preventing GPT-4 and GPT-4o completion on ToolQA
-2. **Llama Model Access**: Need to complete 7B, 13B, and in some cases 70B experiments
+### Primary Missing Experiments
+1. **Llama-7B**: Missing on all 5 datasets (GSM8K, HumanEval, SuperGLUE, ToolQA, College Math)
+2. **Llama-13B**: Missing on all 5 datasets (GSM8K, HumanEval, SuperGLUE, ToolQA, College Math)
+3. **HumanEval**: Missing Sonnet, Llama-70B, GPT-4
+4. **ToolQA**: Missing Haiku, GPT-4o, Llama-70B, GPT-4
+
+### Ensemble Experiments Status
+- **GSM8K**: Completed (k=?)
+- **Missing**: k=5 ensembles for ToolQA, SuperGLUE, HumanEval, College Math
+- **Optional**: k=7 ensemble for ToolQA
 
 ## 📁 Repository Structure
 

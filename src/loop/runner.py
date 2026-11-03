@@ -206,7 +206,10 @@ def run_dataset(
             # HumanEval format with direct fields
             qid = row.get('qid', f"humaneval_{idx}")
             q = row.get('question', '')
-            ref = ''
+            # For HumanEval, reference includes entry_point and test cases for validation
+            entry_point = row.get('entry_point', 'unknown')
+            test_code = row.get('test', '')
+            ref = f"Function: {entry_point}\nTest cases:\n{test_code}"
             task = row  # Store the full task for HumanEval scoring
             is_humaneval = True
         else:

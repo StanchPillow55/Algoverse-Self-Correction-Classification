@@ -3,7 +3,23 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-ANTHROPIC_API_ERROR: Error code: 404 - {'type': 'error', 'error': {'type': 'not_found_error', 'message': 'model: claude-3-sonnet-20240229'}, 'request_id': 'req_011CTCNms2FJ5pEwvGkG3ui6'}
+To solve this problem, we can use the built-in Python function `all()` which returns `True` if all elements in a list are `True` and `False` otherwise. We can create two lists of boolean values: one for checking if the list is monotonically increasing and another for checking if the list is monotonically decreasing. 
+
+For the increasing list, we compare each element with the next one. If the current element is less than or equal to the next one, we append `True` to the list, otherwise we append `False`. 
+
+For the decreasing list, we do the opposite: if the current element is greater than or equal to the next one, we append `True`, otherwise we append `False`. 
+
+Finally, we return the logical OR of the results of the `all()` function applied to both lists. If either list is entirely `True`, then the original list is either monotonically increasing or decreasing, and we return `True`. If neither list is entirely `True`, then the original list is not monotonic, and we return `False`.
+
+Here is the Python function implementing this approach:
+
+```python
+def monotonic(l: list) -> bool:
+    """Return True is list elements are monotonically increasing or decreasing."""
+    return all(l[i] <= l[i + 1] for i in range(len(l) - 1)) or all(l[i] >= l[i + 1] for i in range(len(l) - 1))
+```
+
+This function works for lists of any length, including empty lists and lists of length 1. For these cases, the function correctly returns `True`, since they are trivially monotonic. The function also works for lists of any type of comparable elements, not just integers.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/57/turn_0_reasoning.txt
