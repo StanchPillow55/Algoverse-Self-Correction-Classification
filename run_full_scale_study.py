@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """
-Full-Scale Scaling Study - Real Datasets
-Maximum 1000 questions per dataset, all models, comprehensive analysis
+Scaling study: run several models over several datasets and save every trace.
+
+Modes set the number of questions per dataset and the default models/datasets:
+  demo          20 questions, no API calls, no key needed
+  estimate      print the estimated cost, run nothing
+  validation    100 questions
+  medium_scale  500 questions
+  production    1000 questions
+Every mode that costs money shows an estimate and asks before it starts.
 """
 
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 from datetime import datetime
@@ -23,15 +29,43 @@ from src.data.scaling_datasets import ScalingDatasetManager
 from src.scaling.model_registry import MODEL_REGISTRY, get_model_config, estimate_experiment_cost
 from src.loop.runner import run_dataset
 
+MODES = {
+    "demo": {"max_samples": 20, "models": ["gpt-4o-mini"], "datasets": ["gsm8k"]},
+    "estimate": {"max_samples": 1000, "models": None, "datasets": None},
+    "validation": {"max_samples": 100, "models": ["gpt-4o-mini", "claude-haiku"], "datasets": ["gsm8k"]},
+    "medium_scale": {
+        "max_samples": 500,
+        "models": ["gpt-4o-mini", "claude-haiku", "gpt-4o"],
+        "datasets": ["gsm8k", "humaneval"],
+    },
+    "production": {"max_samples": 1000, "models": None, "datasets": None},
+}
+
+
+def parse_names(values, allowed, what):
+    """Accept "a,b", "a b" or "all"; None means not given."""
+    if not values:
+        return None
+    names = [name for value in values for name in value.split(",") if name]
+    if "all" in names:
+        return list(allowed)
+    unknown = [name for name in names if name not in allowed]
+    if unknown:
+        raise SystemExit(f"Unknown {what}: {', '.join(unknown)}. Choose from: {', '.join(allowed)}, all")
+    return names
+
+
 class FullScaleStudyRunner:
     """Runs comprehensive scaling study on real datasets."""
     
-    def __init__(self, output_dir: str = "full_scale_study_results"):
+    def __init__(self, output_dir: str = "full_scale_study_results",
+                 max_samples: int = 1000, demo: bool = False):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # Study parameters
-        self.max_questions_per_dataset = 1000
+        self.max_questions_per_dataset = max_samples
+        self.demo = demo
         self.max_turns = 3
         self.temperature = 0.2
         
@@ -65,20 +99,21 @@ class FullScaleStudyRunner:
                 "models": self.models,
                 "max_questions_per_dataset": self.max_questions_per_dataset,
                 "max_turns": self.max_turns,
-                "temperature": self.temperature
+                "temperature": self.temperature,
+                "demo": demo
             },
             "experiments": [],
             "cost_tracking": [],
             "summary_statistics": {}
         }
         
-    def download_all_datasets(self) -> bool:
+    def download_all_datasets(self, dataset_names=None) -> bool:
         """Download all required datasets."""
         print("📥 DOWNLOADING ALL DATASETS...")
         print("=" * 50)
         
         success = True
-        for dataset_name in self.datasets.keys():
+        for dataset_name in dataset_names or self.datasets:
             print(f"\nDownloading {dataset_name}...")
             
             if not self.dm.download_dataset(dataset_name, force=False):
@@ -90,19 +125,21 @@ class FullScaleStudyRunner:
         
         return success
     
-    def estimate_total_cost(self) -> Dict[str, Any]:
-        """Estimate costs for the full study."""
+    def estimate_total_cost(self, models=None, datasets=None) -> Dict[str, Any]:
+        """Estimate the cost of the chosen models and datasets (one turn per question)."""
+        models = models or self.models
+        datasets = datasets or self.datasets
         print("\n💰 COST ESTIMATION...")
         print("=" * 50)
         
         total_cost = 0.0
         cost_breakdown = {}
         
-        for model_key in self.models:
+        for model_key in models:
             model_cost = 0.0
             model_breakdown = {}
             
-            for dataset_name, config in self.datasets.items():
+            for dataset_name, config in datasets.items():
                 max_samples = min(config["max_samples"], self.max_questions_per_dataset)
                 
                 try:
@@ -113,6 +150,7 @@ class FullScaleStudyRunner:
                         num_runs=1
                     )
                     
+                    cost_info["worst_case_usd"] = cost_info["total_cost_usd"] * self.max_turns
                     model_breakdown[dataset_name] = cost_info
                     model_cost += cost_info["total_cost_usd"]
                     
@@ -129,13 +167,15 @@ class FullScaleStudyRunner:
             print(f"  {model_key:<15} ${model_cost:>8.2f}")
         
         print(f"\n💳 TOTAL ESTIMATED COST: ${total_cost:.2f}")
+        print(f"   Up to ${total_cost * self.max_turns:.2f} if every question uses all {self.max_turns} turns")
         
         cost_summary = {
             "total_estimated_cost_usd": total_cost,
+            "worst_case_cost_usd": total_cost * self.max_turns,
             "cost_breakdown": cost_breakdown,
-            "total_experiments": len(self.models) * len(self.datasets),
+            "total_experiments": len(models) * len(datasets),
             "total_samples": sum(min(c["max_samples"], self.max_questions_per_dataset) 
-                               for c in self.datasets.values()) * len(self.models)
+                               for c in datasets.values()) * len(models)
         }
         
         # Save cost estimate
@@ -152,6 +192,16 @@ class FullScaleStudyRunner:
         
         if not samples:
             raise ValueError(f"No samples loaded for {dataset_name}")
+
+        # The repository ships small filler files under some dataset names.
+        rows = self.dm.load_dataset(dataset_name)
+        different = len({sample['question'] for sample in rows})
+        if different < len(rows) / 2:
+            raise ValueError(
+                f"{dataset_name} has only {different} different questions in {len(rows)} rows, so it is "
+                f"not the real dataset. Download it with ScalingDatasetManager().download_dataset("
+                f"'{dataset_name}', force=True)"
+            )
         
         # Create temporary CSV file
         temp_file = tempfile.NamedTemporaryFile(
@@ -215,8 +265,12 @@ class FullScaleStudyRunner:
             }
         
         try:
-            # Prepare dataset CSV
-            dataset_csv = self.prepare_dataset_csv(dataset_name, max_samples)
+            # HumanEval needs its test code, which the CSV format does not carry.
+            subset = None
+            if dataset_name == "humaneval":
+                dataset_csv, subset = "humaneval", f"subset_{max_samples}"
+            else:
+                dataset_csv = self.prepare_dataset_csv(dataset_name, max_samples)
             
             # Set up environment
             os.environ["OPENAI_TEMPERATURE"] = str(self.temperature)
@@ -242,8 +296,9 @@ class FullScaleStudyRunner:
                 dataset_csv=dataset_csv,
                 traces_out=str(traces_output),
                 max_turns=self.max_turns,
-                provider=model_config.provider,
+                provider="demo" if self.demo else model_config.provider,
                 model=model_config.api_model_name,
+                subset=subset,
                 config=config,
                 experiment_id=experiment_id,
                 dataset_name=dataset_name
@@ -253,10 +308,11 @@ class FullScaleStudyRunner:
             duration = end_time - start_time
             
             # Clean up temporary CSV
-            try:
+            if dataset_name != "humaneval":
                 os.unlink(dataset_csv)
-            except:
-                pass
+
+            if "error" in results:
+                raise RuntimeError(results["error"])
             
             # Process results
             experiment_result = {
@@ -277,7 +333,8 @@ class FullScaleStudyRunner:
                     "temperature": self.temperature,
                     "max_turns": self.max_turns
                 },
-                "results": results,
+                # The traces are in traces_file; repeating them here made this file huge.
+                "results": {"summary": results["summary"]},
                 "execution": {
                     "duration_seconds": duration,
                     "timestamp": timestamp,
@@ -313,9 +370,6 @@ class FullScaleStudyRunner:
         print("=" * 60)
         print(f"Max questions per dataset: {self.max_questions_per_dataset}")
         print(f"Max turns per question: {self.max_turns}")
-        print(f"Models: {len(self.models)}")
-        print(f"Datasets: {len(self.datasets)}")
-        print(f"Total experiments: {len(self.models) * len(self.datasets)}")
         
         # Filter models and datasets if specified
         models_to_run = specific_models if specific_models else self.models
@@ -325,15 +379,14 @@ class FullScaleStudyRunner:
         print(f"\nRunning: {len(models_to_run)} models × {len(datasets_to_run)} datasets")
         
         if not dry_run:
-            # Download datasets
-            if not self.download_all_datasets():
+            if not self.download_all_datasets(datasets_to_run):
                 print("❌ Dataset download failed. Aborting.")
                 return {"status": "failed", "reason": "dataset_download_failed"}
         
         # Cost estimation
-        cost_info = self.estimate_total_cost()
+        cost_info = self.estimate_total_cost(models_to_run, datasets_to_run)
         
-        if not dry_run:
+        if not dry_run and not self.demo:
             print(f"\n⚠️  This will cost approximately ${cost_info['total_estimated_cost_usd']:.2f}")
             response = input("Continue? (y/N): ")
             if response.lower() != 'y':
@@ -445,24 +498,42 @@ class FullScaleStudyRunner:
 
 def main():
     parser = argparse.ArgumentParser(description="Run full-scale scaling study")
+    parser.add_argument("--mode", choices=list(MODES), default="production", help="See the top of this file")
+    parser.add_argument("--max-samples", type=int, help="Questions per dataset (overrides the mode)")
     parser.add_argument("--dry-run", action="store_true", help="Dry run (no actual experiments)")
-    parser.add_argument("--models", nargs="*", help="Specific models to run")
-    parser.add_argument("--datasets", nargs="*", help="Specific datasets to run")
+    parser.add_argument("--models", nargs="*", help="Models: comma or space separated, or all")
+    parser.add_argument("--datasets", nargs="*", help="Datasets: comma or space separated, or all")
     parser.add_argument("--output", default="full_scale_study_results", help="Output directory")
     
     args = parser.parse_args()
     
-    runner = FullScaleStudyRunner(output_dir=args.output)
+    mode = MODES[args.mode]
+    demo = args.mode == "demo"
+    if demo:
+        os.environ["DEMO_MODE"] = "1"
+
+    runner = FullScaleStudyRunner(
+        output_dir=args.output, max_samples=args.max_samples or mode["max_samples"], demo=demo
+    )
+    models = parse_names(args.models, runner.models, "models") or mode["models"]
+    datasets = parse_names(args.datasets, list(runner.datasets), "datasets") or mode["datasets"]
+
+    if args.mode == "estimate":
+        chosen = {k: v for k, v in runner.datasets.items() if not datasets or k in datasets}
+        runner.estimate_total_cost(models, chosen)
+        return
     
     results = runner.run_full_study(
         dry_run=args.dry_run,
-        specific_models=args.models,
-        specific_datasets=args.datasets
+        specific_models=models,
+        specific_datasets=datasets
     )
     
     if results.get("status") == "cancelled":
         sys.exit(1)
     
+    if args.dry_run:
+        return
     success = results.get("summary_statistics", {}).get("success_rate", 0) > 0.5
     sys.exit(0 if success else 1)
 
