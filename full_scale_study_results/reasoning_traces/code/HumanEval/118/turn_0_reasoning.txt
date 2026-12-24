@@ -5,33 +5,33 @@ Dataset Type: code
 
 Reasoning:
 
-Given a word, we are to determine the closest vowel that stands between two consonants from the right side of the word. We can obtain a solution for this by performing the following steps:
+Given a word, we are to find the closest vowel that stands between two consonants from the right side of the word. We can obtain a solution for this by performing the following steps:
 1. Initialize a variable `closest_vowel` to keep track of the closest vowel that stands between two consonants from the right side of the word
-2. Iterate through the word from the end to the beginning. On each iteration, we would check if the current character is a vowel and the previous and next characters are consonants. If it is, we would update the `closest_vowel` variable with the current character
-3. Finally, we would output the `closest_vowel` variable
+2. Iterate through the word from the right side. On each iteration, we would check if the current character is a vowel and the previous and next characters are consonants. If it is, we would update the `closest_vowel` variable with the current character
+3. After iterating through the entire word, we would output the `closest_vowel` variable
 
 Example
 ----------
-Suppose we have a single test case such that the word is `yogurt`. Iterating through the word from the end to the beginning, the first vowel we would encounter is `u` and since it is between two consonants `g` and `r`, we would update the `closest_vowel` variable to `u`. Thus the output would be `u`
+Suppose we have a single test case such that the word is `yogurt`. If we iterate through the word from the right side, the closest vowel that stands between two consonants from the right side of the word is `u`
 
-Suppose we have a single test case such that the word is `quick`. Iterating through the word from the end to the beginning, the first vowel we would encounter is `i` and since it is not between two consonants, we would not update the `closest_vowel` variable. Thus the output would be `""`
+Suppose we have a single test case such that the word is `FULL`. If we iterate through the word from the right side, the closest vowel that stands between two consonants from the right side of the word is `U`
+
+Suppose we have a single test case such that the word is `quick`. If we iterate through the word from the right side, there is no vowel that stands between two consonants from the right side of the word
+
+Suppose we have a single test case such that the word is `ab`. If we iterate through the word from the right side, there is no vowel that stands between two consonants from the right side of the word
 
 Implementation
 -------------------
-We can implement this solution in python as follows:
+We can implement the solution as follows:
 
-```python
 def get_closest_vowel(word):
-    vowels = "aeiouAEIOU"
-    closest_vowel = ""
-    for i in range(len(word)-1, 0, -1):
+    vowels = 'aeiouAEIOU'
+    closest_vowel = ''
+    for i in range(len(word)-2, 0, -1):
         if word[i] in vowels and word[i-1] not in vowels and word[i+1] not in vowels:
             closest_vowel = word[i]
             break
     return closest_vowel
-```
-
-This function works by iterating through the word from the end to the beginning. On each iteration, it checks if the current character is a vowel and the previous and next characters are consonants. If it is, it updates the `closest_vowel` variable with the current character. Finally, it returns the `closest_vowel` variable.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/118/turn_0_reasoning.txt

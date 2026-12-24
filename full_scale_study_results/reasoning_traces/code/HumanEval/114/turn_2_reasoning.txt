@@ -3,53 +3,58 @@ Turn: 2
 Dataset Type: code
 ==================================================
 
-Okay, let's think through this step-by-step:
+To solve the problem of finding the minimum sum of any non-empty sub-array in a given array of integers, we can use a variation of Kadane's algorithm. Kadane's algorithm is typically used to find the maximum sum of a sub-array, but we can adapt it to find the minimum sum instead.
 
-1. We need to find the minimum sum of any non-empty sub-array in the given array nums.
+### Step-by-Step Reasoning:
 
-2. A brute force approach would be to generate all possible sub-arrays, calculate their sums, and find the minimum sum. However, this would be inefficient, with a time complexity of O(n^3).
+1. **Understanding the Problem:**
+   - We need to find the minimum sum of any non-empty sub-array in the given list of integers.
+   - A sub-array is a contiguous part of the array, meaning the elements are consecutive.
 
-3. A better approach is to use Kadane's algorithm, which is typically used to find the maximum sum subarray. We can modify it to find the minimum sum subarray.
+2. **Examples Analysis:**
+   - For `minSubArraySum([2, 3, 4, 1, 2, 4])`, the minimum sum sub-array is `[1]`, which sums to `1`.
+   - For `minSubArraySum([-1, -2, -3])`, the minimum sum sub-array is the entire array `[-1, -2, -3]`, which sums to `-6`.
 
-4. The idea is to keep track of the minimum sum seen so far and the current sum of the subarray as we iterate through the array.
+3. **Approach:**
+   - We will iterate through the array while maintaining a running sum of the current sub-array.
+   - If the running sum becomes greater than the current element, we reset the running sum to the current element. This is because starting a new sub-array at the current element might yield a smaller sum.
+   - We will also keep track of the minimum sum encountered during the iteration.
 
-5. If the current sum becomes positive, it means that including further elements will only increase the sum, so we reset the current sum to 0.
+4. **Algorithm:**
+   - Initialize `min_sum` to a large positive value (or infinity) to ensure any sub-array sum will be smaller initially.
+   - Initialize `current_sum` to 0.
+   - Iterate through each element in the array:
+     - Update `current_sum` to be the minimum of the current element or `current_sum + current element`. This step ensures we are always considering the smallest possible sub-array sum ending at the current element.
+     - Update `min_sum` to be the minimum of `min_sum` and `current_sum`.
+   - After iterating through the array, `min_sum` will hold the minimum sum of any sub-array.
 
-6. We update the minimum sum if the current sum is smaller than the minimum sum seen so far.
+5. **Edge Cases:**
+   - If the array contains only one element, the minimum sum is the element itself.
+   - If all elements are positive, the minimum sum will be the smallest element.
+   - If all elements are negative, the minimum sum will be the sum of the entire array.
 
-7. After the loop ends, the minimum sum will hold the minimum sum of any non-empty sub-array.
-
-Here's the implementation in Python:
+### Implementation:
 
 ```python
 def minSubArraySum(nums):
-    min_sum = float('inf')  # Initialize min_sum to infinity
+    if not nums:
+        raise ValueError("The input array cannot be empty")
+    
+    min_sum = float('inf')
     current_sum = 0
-
+    
     for num in nums:
-        current_sum += num
-
+        current_sum = min(num, current_sum + num)
         min_sum = min(min_sum, current_sum)
-
-        if current_sum > 0:
-            current_sum = 0
-
+    
     return min_sum
+
+# Test cases
+print(minSubArraySum([2, 3, 4, 1, 2, 4]))  # Output: 1
+print(minSubArraySum([-1, -2, -3]))        # Output: -6
 ```
 
-Explanation:
-- We initialize `min_sum` to positive infinity (`float('inf')`) to handle the case when all elements are positive.
-- We initialize `current_sum` to 0 to start the subarray sum.
-- We iterate through each element `num` in the `nums` array.
-- We add `num` to `current_sum` to include it in the current subarray.
-- We update `min_sum` by taking the minimum of `min_sum` and `current_sum`.
-- If `current_sum` becomes positive, we reset it to 0 since including further elements will only increase the sum.
-- After the loop ends, `min_sum` will hold the minimum sum of any non-empty sub-array.
-- We return `min_sum` as the result.
-
-The time complexity of this solution is O(n) since we iterate through the array once. The space complexity is O(1) as we only use a constant amount of extra space.
-
-I hope this explanation helps! Let me know if you have any further questions.
+This function efficiently finds the minimum sum of any non-empty sub-array using a single pass through the array, making it O(n) in time complexity. The space complexity is O(1) since we are using a constant amount of extra space.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/114/turn_2_reasoning.txt

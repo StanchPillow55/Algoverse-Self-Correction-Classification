@@ -3,34 +3,56 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-To solve this problem, we can use a simple approach. We can iterate through the list and check if the current number is greater than the next number. If it is, then the list is not sorted in ascending order and we return False. If we reach the end of the list without finding any such pair, then the list is sorted and we return True.
+Reasoning:
 
-However, there is an additional condition that if the list has more than one duplicate of the same number, we should return False. To check this, we can use a dictionary to keep track of the count of each number. If we encounter a number more than twice, we return False.
+Given a list of numbers, we are to determine if the list is sorted in ascending order. If the list has more than one duplicate of the same number, we are to return False. We can obtain a solution for this by performing the following steps:
+1. Initialize a variable `count` to keep track of the number of times a number appears in the list
+2. Initialize a variable `prev` to keep track of the previous number in the list
+3. Iterate through all the elements in the list
+    - On each iteration, check if the current number is less than the previous number. If it is, then the list is not sorted in ascending order thus we would return False
+    - If the current number is equal to the previous number, increment the count by one. If the count is greater than 1, then we have more than one duplicate of the same number thus we would return False
+    - If the current number is greater than the previous number, set the count to 1 and update the previous number to the current number
+4. If we are able to iterate through all the elements in the list without returning False, then the list is sorted in ascending order thus we would return True
 
-Here is the Python function implementing this approach:
+Example
+---------
+Suppose we have a single test case such that the list is [1, 2, 3, 4, 5]. On the first iteration, the previous number is set to 1 and the count is set to 1. On the second iteration, the current number is 2 which is greater than the previous number 1. Thus we set the count to 1 and update the previous number to 2. We would perform similar operations for the rest of the elements in the list. Since we were able to iterate through all the elements in the list without returning False, the list is sorted in ascending order thus we would return True
+
+Implementation:
+----------------
+We can implement the solution as follows:
 
 ```python
 def is_sorted(lst):
-    count_dict = {}
-    for i in range(len(lst) - 1):
-        # update count of current number
-        if lst[i] in count_dict:
-            count_dict[lst[i]] += 1
+    # check if list is empty
+    if len(lst) == 0:
+        return True
+
+    # initialize count and previous number
+    count = 1
+    prev = lst[0]
+
+    # iterate through all elements in the list
+    for num in lst[1:]:
+        # check if current number is less than previous number
+        if num < prev:
+            return False
+        # check if current number is equal to previous number
+        elif num == prev:
+            count += 1
+            # check if count is greater than 1
+            if count > 1:
+                return False
+        # check if current number is greater than previous number
         else:
-            count_dict[lst[i]] = 1
-        # check if current number is greater than next number
-        if lst[i] > lst[i + 1]:
-            return False
-        # check if current number appears more than twice
-        if count_dict[lst[i]] > 2:
-            return False
-    # check count of last number
-    if lst[-1] in count_dict and count_dict[lst[-1]] > 2:
-        return False
+            count = 1
+            prev = num
+
+    # list is sorted in ascending order
     return True
 ```
 
-This function first initializes an empty dictionary count_dict. Then it iterates through the list, updating the count of the current number and checking if it is greater than the next number or if it appears more than twice. If either condition is met, it returns False. If it reaches the end of the list without returning, it checks the count of the last number and returns False if it appears more than twice. Otherwise, it returns True.
+This function works by iterating through the list and checking if each number is less than, equal to, or greater than the previous number. If the number is less than the previous number, the function returns False because the list is not sorted in ascending order. If the number is equal to the previous number, the function increments a count and checks if the count is greater than 1. If the count is greater than 1, the function returns False because there are more than one duplicates of the same number. If the number is greater than the previous number, the function resets the count to 1 and updates the previous number. If the function is able to iterate through all the numbers without returning False, it returns True because the list is sorted in ascending order.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/126/turn_0_reasoning.txt

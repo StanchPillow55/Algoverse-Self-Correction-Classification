@@ -5,35 +5,38 @@ Dataset Type: code
 
 Reasoning:
 
-Given a string, we are to determine the ordered version of the string. The ordered version of the string is such that all words (separated by space) are replaced by a new word where all the characters are arranged in ascending order based on ascii value. We can obtain a solution for this by performing the following steps:
+The problem is asking to return a new string where all the words are replaced by a new word where all the characters arranged in ascending order based on ASCII value.
 
-1. Split the string into words using the `split()` function. This will give us a list of words.
+To solve the problem I will use the following steps
+- Split the string by space to get the words in the string
+- For each word in the string, sort the characters in the word in ascending order based on ASCII value
+- Join the sorted characters to form a new word
+- Join the new words with space to form a new string
+- Return the new string
 
-2. For each word in the list, convert it into a list of characters, sort it in ascending order, and then join it back into a string. We can use the `sorted()` function to sort the characters, and the `join()` function to join them back into a string.
+Implementation: 
 
-3. Join all the sorted words back into a single string using the `join()` function, with a space as the separator.
-
-4. Return the sorted string.
-
-Implementation:
-
-Now, let's implement this in code. 
+Now I will implement the solution in python. 
 
 ```python
 def anti_shuffle(s):
-    # split the string into words
+    # Split the string by space to get the words in the string
     words = s.split(' ')
-
-    # sort each word and join them back into a string
-    sorted_words = [''.join(sorted(word)) for word in words]
-
-    # join all the sorted words back into a single string
-    sorted_s = ' '.join(sorted_words)
-
-    return sorted_s
+    new_words = []
+    # For each word in the string
+    for word in words:
+        # sort the characters in the word in ascending order based on ASCII value
+        sorted_word = sorted(word)
+        # Join the sorted characters to form a new word
+        new_word = ''.join(sorted_word)
+        new_words.append(new_word)
+    # Join the new words with space to form a new string
+    new_s = ' '.join(new_words)
+    # Return the new string
+    return new_s
 ```
 
-This function works by first splitting the input string into words, then sorting each word, and finally joining all the sorted words back into a single string. The `split()` function splits the string into words, the `sorted()` function sorts the characters in each word, and the `join()` function joins the characters back into a string and the words back into a single string.
+This function works by first splitting the input string into words. Then, for each word, it sorts the characters in the word in ascending order based on their ASCII values. The sorted characters are then joined together to form a new word. Finally, all the new words are joined together with spaces to form the final string, which is returned.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/86/turn_0_reasoning.txt

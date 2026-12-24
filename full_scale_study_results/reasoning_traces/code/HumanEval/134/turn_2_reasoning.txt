@@ -5,38 +5,44 @@ Dataset Type: code
 
 Reasoning:
 
-Given a string, we are to determine if the last character of the string is an alphabetical character and is not a part of a word. A word is defined as a group of characters separated by space. We can obtain a solution for this by performing the following steps: 
-- First, we would check if the string is empty. If it is, we would output False since an empty string does not contain any characters.
-- Next, we would check if the last character of the string is a space. If it is, we would output False since a space is not an alphabetical character.
-- If the last character of the string is not a space, we would check if the character before the last character is a space. If it is, we would output True since the last character is not part of a word. If it is not, we would output False since the last character is part of a word.
+Given a string, we are to determine if the last character of the string is an alphabetical character and is not part of a word. We can obtain a solution for this by performing the following steps: 
+- First, we would check if the string is empty. If it is, we would return False
+- Next, we would check if the last character of the string is a space. If it is, we would return False
+- Finally, we would check if the last character of the string is an alphabetical character. If it is, we would return True, else we would return False
 
 Implementation:
 
-Now we would implement this in a function definition. 
-
-The function `check_if_last_char_is_a_letter` would take in a string `txt` as a parameter and implement the steps outlined in the reasoning above. 
-
-We would use Python's built-in `str` methods `endswith()` to check if the string ends with a space and `isalpha()` to check if a character is an alphabetical character. 
-
-Here is the Python function that implements this: 
+Now we would implement the steps outlined above in python:
 
 ```python
 def check_if_last_char_is_a_letter(txt):
+    # check if string is empty
     if txt == "":
         return False
-    elif txt.endswith(" "):
+
+    # check if last character is a space
+    if txt[-1] == " ":
         return False
-    elif txt[-2] == " " and txt[-1].isalpha():
+
+    # check if last character is an alphabetical character
+    if txt[-1].isalpha():
         return True
-    else:
-        return False
+
+    return False
 ```
 
-This function works as follows:
-- If the string `txt` is empty, it returns False.
-- If the string `txt` ends with a space, it returns False.
-- If the second to last character of `txt` is a space and the last character of `txt` is an alphabetical character, it returns True.
-- In all other cases, it returns False.
+Testing:
+
+We would now test the function `check_if_last_char_is_a_letter` with some test cases:
+
+```python
+print(check_if_last_char_is_a_letter("apple pie")) # Expected output False
+print(check_if_last_char_is_a_letter("apple pi e")) # Expected output True
+print(check_if_last_char_is_a_letter("apple pi e ")) # Expected output False
+print(check_if_last_char_is_a_letter("")) # Expected output False
+```
+
+The function `check_if_last_char_is_a_letter` should pass all the test cases.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/134/turn_2_reasoning.txt

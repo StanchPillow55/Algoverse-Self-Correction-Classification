@@ -5,34 +5,33 @@ Dataset Type: code
 
 Reasoning:
 
-The problem is asking to filter a list of strings based on whether they contain a given substring or not. 
+Given a list of strings and a substring, we are to determine which strings in the list contain the substring. We can obtain a solution for this by performing the following steps:
+1. Initialize an empty list `result` that would store all the strings that contain the substring.
+2. Iterate through all the strings in the list. On each iteration, check if the current string contains the substring. If it does, add it to the `result` list.
+3. After iterating through all the strings in the list, return the `result` list.
 
-To solve this problem, I will use Python's built-in list comprehension feature. List comprehension is a concise way to create lists based on existing lists. In this case, I will create a new list that only includes the strings from the original list that contain the given substring.
+Approach:
 
-Here are the steps I will follow:
-
-1. Iterate over each string in the input list.
-2. For each string, check if the given substring is in that string.
-3. If the substring is in the string, include that string in the new list.
-4. Return the new list.
+1. Initialize an empty list `result`.
+2. Iterate through the list of strings.
+3. On each iteration, check if the current string contains the substring.
+4. If it does, add it to the `result` list.
+5. After iterating through all the strings, return the `result` list.
 
 Implementation:
 
-Here is the Python function that implements the above steps:
+Here is the Python function that implements the above approach:
 
 ```python
 from typing import List
 
 def filter_by_substring(strings: List[str], substring: str) -> List[str]:
     """ Filter an input list of strings only for ones that contain given substring """
-    return [s for s in strings if substring in s]
+    result = [s for s in strings if substring in s]
+    return result
 ```
 
-This function uses list comprehension to create a new list that includes only the strings from the input list that contain the given substring. The `if substring in s` part of the list comprehension is a condition that filters the strings. Only the strings that satisfy this condition (i.e., the ones that contain the substring) are included in the new list.
-
-The `in` keyword in Python is used to check if a value exists in a sequence (like a list or a string). In this case, it checks if the substring exists in the string `s`.
-
-The function then returns the new list. If no strings in the input list contain the substring, the function will return an empty list.
+This function uses list comprehension to create a new list that contains only the strings from the input list that contain the given substring. The `in` operator is used to check if the substring is in the current string. If it is, the string is included in the new list. If not, it is skipped. The resulting list is then returned.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/7/turn_0_reasoning.txt

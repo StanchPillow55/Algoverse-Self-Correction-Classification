@@ -5,31 +5,41 @@ Dataset Type: code
 
 Reasoning:
 
-Given a list of integers, we are to find the largest prime number in the list and return the sum of its digits. A prime number is a number that has only two distinct positive divisors: 1 and itself. The first few prime numbers are {2, 3, 5, 7, 11, …}. The idea is to iterate through the list and for each number, check if it is prime. If it is, we compare it with the current largest prime number. If it is larger, we update our largest prime number. After going through the entire list, we then find the sum of the digits of the largest prime number.
+The problem is asking to return the sum of the digits of the largest prime number in the given list. 
 
-Steps: 
-- Initialize a variable, max_prime, to keep track of the largest prime number. Set it to -1 as a start since we haven't found any prime numbers yet.
-- Iterate through the list of integers.
-- For each integer, check if it is a prime number.
-- If it is a prime number, compare it with max_prime. If it is larger than max_prime, update max_prime to be this number.
-- After going through all the integers, find the sum of the digits of max_prime and return this sum.
+To solve the problem I will use the following steps
+- Initialize a variable to hold the maximum prime number, max_prime, to -1. This is because the smallest prime number is 2, so -1 will be replaced as soon as we find a prime number.
+- Iterate through the list
+- For each number in the list, check if it is a prime number and if it is greater than max_prime. If it is, update max_prime.
+- To check if a number is prime, we can use a helper function, is_prime, that takes a number as an argument and returns True if the number is prime and False otherwise. A number is prime if it is greater than 1 and has no divisors other than 1 and itself. We can check this by trying to divide the number by all numbers from 2 to the square root of the number. If we find a divisor, the number is not prime.
+- After finding the maximum prime number, calculate the sum of its digits by converting it to a string, iterating through the characters, converting each character back to an integer, and adding them up.
+- Return the sum of the digits.
 
-Let's write the code now.
+Now I will implement this plan into code.
 
-Approach:
-- Define a helper function, is_prime, to check if a number is prime.
-- In the main function, iterate through the list of integers.
-- For each integer, check if it is prime using the is_prime function.
-- If it is prime, compare it with max_prime and update max_prime if necessary.
-- After going through all the integers, find the sum of the digits of max_prime and return this sum. 
+Implementation:
 
-Implementation: 
+```python
+import math
 
-First, let's define the helper function, is_prime. This function takes an integer as input and returns True if the integer is prime and False otherwise. 
+def skjkasdkd(lst):
+    def is_prime(n):
+        if n < 2:
+            return False
+        for i in range(2, math.isqrt(n) + 1):
+            if n % i == 0:
+                return False
+        return True
 
-Next, let's define the main function, skjkasdkd. This function takes a list of integers as input and returns the sum of the digits of the largest prime number in the list. 
+    max_prime = -1
+    for num in lst:
+        if is_prime(num) and num > max_prime:
+            max_prime = num
 
-Here is the complete function definition:
+    return sum(int(digit) for digit in str(max_prime))
+```
+
+This function works by first defining a helper function, is_prime, that checks if a number is prime. It then initializes max_prime to -1 and iterates through the list, updating max_prime whenever it finds a prime number that is larger than the current max_prime. Finally, it calculates and returns the sum of the digits of max_prime.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/94/turn_2_reasoning.txt

@@ -6,45 +6,45 @@ Dataset Type: code
 Reasoning:
 
 Given a dictionary, we are to determine if all keys in the dictionary are either in lower case or upper case. We can obtain a solution for this by performing the following steps:
-1. Check if the dictionary is empty. If it is, we would return False
-2. Initialize two variables `lower_case` and `upper_case` to keep track of the number of keys in the dictionary that are in lower case and upper case respectively.
-3. Iterate through all the keys in the dictionary. On each iteration, we would check if the key is a string and if it is in lower case or upper case. If it is a string and it is in lower case, we would increment the `lower_case` variable by one. If it is a string and it is in upper case, we would increment the `upper_case` variable by one.
-4. After iterating through all the keys in the dictionary, we would check if the number of keys in the dictionary is equal to the number of keys that are in lower case or if the number of keys in the dictionary is equal to the number of keys that are in upper case. If it is, we would output True else we would output False.
+1. Check if the dictionary is empty. If it is, we would return False.
+2. Initialize two boolean variables `lower_case` and `upper_case` to True.
+3. Iterate through all the keys in the dictionary. For each key, we would check if it is a string. If it is not a string, we would return False.
+4. If the key is a string, we would check if it is in lower case or upper case. If it is not in lower case, we would set `lower_case` to False. If it is not in upper case, we would set `upper_case` to False.
+5. After iterating through all the keys, we would check if either `lower_case` or `upper_case` is True. If either of them is True, we would return True. Otherwise, we would return False.
 
-Implementation in Python:
+This approach works because it checks all the keys in the dictionary and ensures that they are all either in lower case or upper case.
 
-Now we would implement the steps described above in python: 
+Now let's implement this in code.
+
+Implementation:
 
 ```python
 def check_dict_case(dict):
-    # step 1
+    # Step 1: Check if the dictionary is empty
     if not dict:
         return False
 
-    # step 2
-    lower_case = 0
-    upper_case = 0
+    # Step 2: Initialize lower_case and upper_case to True
+    lower_case = True
+    upper_case = True
 
-    # step 3
-    for key in dict.keys():
-        if isinstance(key, str):
-            if key.islower():
-                lower_case += 1
-            elif key.isupper():
-                upper_case += 1
+    # Step 3: Iterate through all the keys in the dictionary
+    for key in dict:
+        # Check if the key is a string
+        if not isinstance(key, str):
+            return False
 
-    # step 4
-    if len(dict) == lower_case or len(dict) == upper_case:
-        return True
-    else:
-        return False
+        # Step 4: Check if the key is in lower case or upper case
+        if key != key.lower():
+            lower_case = False
+        if key != key.upper():
+            upper_case = False
+
+    # Step 5: Check if either lower_case or upper_case is True
+    return lower_case or upper_case
 ```
 
-This function works as follows:
-- It first checks if the dictionary is empty. If it is, it returns False.
-- It then initializes two counters, `lower_case` and `upper_case`, to 0.
-- It then iterates over all keys in the dictionary. If a key is a string and is in lower case, it increments `lower_case`. If a key is a string and is in upper case, it increments `upper_case`.
-- Finally, it checks if the number of keys in the dictionary is equal to `lower_case` or `upper_case`. If it is, it returns True. Otherwise, it returns False.
+This function works as expected and solves the problem. It checks if all keys in the dictionary are either in lower case or upper case and returns True if they are, and False otherwise. It also returns False if the dictionary is empty.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/95/turn_1_reasoning.txt

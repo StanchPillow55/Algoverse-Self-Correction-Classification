@@ -5,49 +5,47 @@ Dataset Type: code
 
 Reasoning:
 
-Given a sentence, we are to determine which words in the sentence have lengths that are prime numbers. A prime number is a number that has only two distinct positive divisors: 1 and itself. Thus, we would first create a helper function that would check if a number is prime. Next, we would iterate through all the words in the sentence and check if the length of the word is a prime number. If it is, we would add it to our list of words that have lengths that are prime numbers.
-
-Approach:
-
-1. Create a helper function `is_prime` that checks if a number is prime.
-2. Split the sentence into words.
-3. Iterate through the words.
-4. For each word, check if its length is a prime number using the `is_prime` function.
-5. If it is, add it to the list of words.
-6. Join the list of words into a string with spaces in between and return it.
+Given a sentence, we are to determine which words in the sentence have lengths that are prime numbers. We can obtain a solution for this by performing the following steps:
+1. Initialize a helper function `is_prime` that would check if a number is prime or not.
+2. Split the sentence into a list of words.
+3. Iterate through all the words in the list and check if the length of the word is a prime number. If it is, we add it to our result list.
+4. Join all the words in the result list into a string separated by a space and return it.
 
 Implementation:
 
-Let's implement this step by step. 
+Let's implement this step by step.
 
-First, let's create the `is_prime` function. A number is prime if it's greater than 1 and has no divisors other than 1 and itself. We can check this by trying to divide the number by all numbers less than it and greater than 1. If any of these divisions has a remainder of 0, the number is not prime. 
+First, we need to implement a helper function `is_prime` that checks if a number is prime or not. A number is prime if it is greater than 1 and has no divisors other than 1 and itself. We can check this by iterating from 2 to the square root of the number (since a larger factor of the number would be a multiple of smaller factor that has already been checked) and checking if the number is divisible by any of these values.
 
-Next, we'll implement the `words_in_sentence` function. We'll start by splitting the sentence into words using the `split` method. Then we'll iterate through the words and check if their length is a prime number using the `is_prime` function. If it is, we'll add the word to the list of words. Finally, we'll join the list of words into a string with spaces in between using the `join` method and return it. 
+Next, we split the sentence into a list of words using the `split` function.
 
-Here is the complete implementation:
+Then, we iterate through all the words in the list and check if the length of the word is a prime number using the `is_prime` function. If it is, we add it to our result list.
+
+Finally, we join all the words in the result list into a string separated by a space using the `join` function and return it.
+
+Here is the Python code that implements this:
 
 ```python
-def is_prime(n):
-    if n <= 1:
-        return False
-    if n <= 3:
-        return True
-    if n % 2 == 0 or n % 3 == 0:
-        return False
-    i = 5
-    while i * i <= n:
-        if n % i == 0 or n % (i + 2) == 0:
-            return False
-        i += 6
-    return True
-
 def words_in_sentence(sentence):
+    def is_prime(n):
+        if n < 2:
+            return False
+        for i in range(2, int(n**0.5) + 1):
+            if n % i == 0:
+                return False
+        return True
+
     words = sentence.split()
-    prime_words = [word for word in words if is_prime(len(word))]
-    return ' '.join(prime_words)
+    result = [word for word in words if is_prime(len(word))]
+    return ' '.join(result)
 ```
 
-This solution works in O(n) time complexity, where n is the length of the sentence, because we're iterating through the sentence once. The space complexity is also O(n), because we're storing the words in a list.
+This function works as follows:
+- The `is_prime` function checks if a number is prime.
+- The `split` function splits the sentence into a list of words.
+- The list comprehension `[word for word in words if is_prime(len(word))]` generates a new list that contains only the words whose lengths are prime numbers.
+- The `join` function joins all the words in the result list into a string separated by a space.
+- The function returns this string.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/143/turn_1_reasoning.txt

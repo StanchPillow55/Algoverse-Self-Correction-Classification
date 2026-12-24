@@ -5,31 +5,38 @@ Dataset Type: code
 
 Reasoning:
 
-Given two lists, one containing operators and the other containing operands, we are to evaluate the expression formed by the operators and operands. We can obtain a solution for this by performing the following steps:
-
-1. Initialize a variable `result` to hold the result of the evaluation. Set it equal to the first element in the operand list.
-
-2. Iterate through the operator list. For each operator, perform the operation on the current result and the next operand. Update the result with the new value.
-
-3. Return the result.
+Given two lists, `operator` and `operand`, we are to determine the evaluation of the algebraic expression formed from the two lists. We can obtain a solution for this by performing the following steps:
+1. Initialize a variable `result` to hold the first element in the `operand` list
+2. Iterate through the `operator` list and for each operator, perform the corresponding operation with the next element in the `operand` list. We would update the `result` variable with the result of the operation performed.
+3. Return the `result` variable as the evaluation of the algebraic expression
 
 Implementation:
 
-Here is the Python function that implements the above approach. It uses the built-in `eval` function to evaluate the expression formed by the current result, the operator, and the next operand. The `eval` function parses the expression passed to it and executes Python expression(s) which can be a Python statement, or a code object. 
-
-Note: The use of `eval` can be dangerous as it can execute arbitrary code. However, in this case, we are controlling the inputs to `eval` and we know they are safe, so it's acceptable to use it. If the inputs were coming from an untrusted source, we would want to use a different approach. 
+We would implement this in python as follows: 
 
 ```python
 def do_algebra(operator, operand):
+    # Step 1
     result = operand[0]
+    
+    # Step 2
     for i in range(len(operator)):
-        result = eval(f"{result} {operator[i]} {operand[i+1]}")
+        if operator[i] == '+':
+            result += operand[i+1]
+        elif operator[i] == '-':
+            result -= operand[i+1]
+        elif operator[i] == '*':
+            result *= operand[i+1]
+        elif operator[i] == '//':
+            result //= operand[i+1]
+        elif operator[i] == '**':
+            result **= operand[i+1]
+    
+    # Step 3
     return result
 ```
 
-This function works by iterating over the operators and operands, evaluating each operation in turn and updating the result. The `eval` function is used to evaluate the string as a Python expression. This allows us to handle different operators without having to write separate code for each one. 
-
-The time complexity for this function is O(n), where n is the length of the operator list. This is because we are performing a single operation for each operator. The space complexity is O(1), as we are using a fixed amount of space to store the result and temporary variables.
+This function works by first setting the `result` to the first operand. Then, for each operator in the `operator` list, it checks what the operator is and performs the corresponding operation with the next operand in the `operand` list. The result of this operation is then stored back into `result`. This process is repeated until all operators have been processed. Finally, the function returns the `result` as the evaluation of the algebraic expression.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/160/turn_2_reasoning.txt

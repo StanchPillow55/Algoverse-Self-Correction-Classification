@@ -5,33 +5,33 @@ Dataset Type: code
 
 Reasoning:
 
-The problem is asking to remove all the vowels from the given string. 
+Given a string, we are to determine a string without any vowels. We can easily obtain a solution for this by iterating through all the characters in the string and checking if the current character is a vowel. If it is, we skip that character. If it isn't, we add it to our result string. 
 
-To solve the problem I will use the following steps
-- Define a function that takes a string as an argument.
-- Initialize an empty string to store the result.
-- Iterate over each character in the input string.
-- Check if the character is a vowel (either lowercase or uppercase). If it is not a vowel, add it to the result string.
-- Return the result string.
+We would also have to take into consideration both uppercase and lowercase vowels. 
 
-Implementation: 
+Steps: 
+- Initialize an empty string, result.
+- Iterate through each character in the input string.
+- If the character is not a vowel (not in 'aeiouAEIOU'), add it to the result.
+- Return the result.
 
-Now I will implement this plan in code. I will use the Python built-in function `str.isalpha()` to check if a character is a letter, and then I will check if it is a vowel by comparing it to the strings "aeiou" and "AEIOU". If it is not a vowel, I will add it to the result string. 
+Now let's implement this in code.
 
-Here is the Python code for the function:
+Implementation:
 
 ```python
 def remove_vowels(text):
-    result = ""
+    """
+    remove_vowels is a function that takes string and returns string without vowels.
+    """
+    result = ''
     for char in text:
-        if char.isalpha() and char.lower() not in "aeiou":
-            result += char
-        elif not char.isalpha():
+        if char not in 'aeiouAEIOU':
             result += char
     return result
 ```
 
-This function works by iterating over each character in the input string. If the character is a letter and is not a vowel, it is added to the result string. If the character is not a letter (for example, a space or a punctuation mark), it is also added to the result string. This way, all non-vowel characters are preserved in the output.
+This function works by iterating over each character in the input string. If the character is not a vowel (i.e., it's not in the string 'aeiouAEIOU'), it's added to the result string. Once all characters have been processed, the result string is returned. This string contains all the original characters from the input string, minus any vowels.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/51/turn_0_reasoning.txt

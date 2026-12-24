@@ -3,44 +3,36 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-Reasoning:
+To solve this problem, I will follow these steps:
 
-Given a string `s` and a number `n`, we are to determine all words in the string `s` that contain exactly `n` consonants. We can obtain a solution for this by performing the following steps:
-1. Initialize a list variable `result` to keep track of all words that contain exactly `n` consonants
-2. Split the string `s` into a list of words
-3. Iterate through all the words in the list. On each iteration, we would check if the number of consonants in the current word is equal to `n`. If it is, we would add the current word to the list `result`
-4. After iterating through all the words in the list, we would output the list `result` as the list of all words that contain exactly `n` consonants
+1. First, I will create a list of vowels. This is because we are interested in consonants and any letter that is not a vowel is a consonant.
 
-Example
-----------
-Suppose `s` is "Mary had a little lamb" and `n` is 4. After splitting the string `s` into a list of words we would obtain `["Mary", "had", "a", "little", "lamb"]`. Iterating through all the words in the list, we would find that the word "little" contains exactly 4 consonants. Thus the output would be `["little"]`
+2. Then, I will split the input string into words. This can be done using the split() function in Python which splits a string into a list where each word is a list item.
 
-Implementation
--------------------
-We can implement this algorithm in python as follows: 
+3. After that, I will iterate over each word in the list. For each word, I will iterate over each character. If the character is not a vowel, I will increment a counter.
+
+4. If the counter is equal to the input number n at the end of the word, I will add the word to the result list.
+
+5. Finally, I will return the result list.
+
+Here is the Python function that implements the above steps:
 
 ```python
 def select_words(s, n):
-  # list of all vowels
-  vowels = 'aeiouAEIOU'
-  
-  # list to keep track of all words that contain exactly n consonants
-  result = []
-  
-  # split string into list of words
-  words = s.split()
-  
-  # iterate through all words in the list
-  for word in words:
-    # check if the number of consonants in the current word is equal to n
-    if sum(1 for char in word if char not in vowels) == n:
-      # add word to list
-      result.append(word)
-      
-  return result
+    vowels = 'aeiouAEIOU'
+    words = s.split()
+    result = []
+    for word in words:
+        count = 0
+        for char in word:
+            if char not in vowels:
+                count += 1
+        if count == n:
+            result.append(word)
+    return result
 ```
 
-This function works by first splitting the input string into a list of words. It then iterates over each word in the list, and for each word, it counts the number of characters that are not vowels (i.e., the consonants). If the number of consonants in a word is equal to the input number `n`, the word is added to the result list. Finally, the function returns the result list.
+This function works by counting the number of consonants in each word and comparing it to the input number n. If they are equal, the word is added to the result list. The function returns the result list which contains all words with exactly n consonants. The time complexity of this function is O(m*n) where m is the number of words in the string and n is the average length of the words. This is because we are iterating over each word and for each word, we are iterating over each character.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/117/turn_0_reasoning.txt

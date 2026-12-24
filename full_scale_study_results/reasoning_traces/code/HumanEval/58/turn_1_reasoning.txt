@@ -5,29 +5,29 @@ Dataset Type: code
 
 Reasoning:
 
-Given two lists, we are to find the common elements in both lists. We can obtain a solution for this by performing the following steps:
-- Convert both lists to sets. This will automatically remove any duplicates in each list since sets only contain unique elements.
-- Find the intersection of the two sets. This will give us the common elements in both sets.
-- Convert the resulting set back to a list and sort it. This will give us the common elements in ascending order.
+Given two lists, we are to determine the common elements in both lists. We can obtain a solution for this by performing the following steps:
+1. Convert both lists to a set. This would remove any duplicate elements in the list
+2. Find the intersection of both sets. This would give us the common elements in both lists
+3. Convert the result back to a list and sort the list in ascending order
 
-Now let's implement this in code.
+Let's implement this.
 
 Implementation: 
 
 ```python
 def common(l1: list, l2: list):
-    # Convert lists to sets
+    # convert list to set to remove duplicates
     set1 = set(l1)
     set2 = set(l2)
-
-    # Find common elements
+    
+    # find common elements
     common_elements = set1.intersection(set2)
-
-    # Convert to list and sort
+    
+    # convert back to list and sort
     return sorted(list(common_elements))
 ```
 
-This function works by first converting the input lists to sets, which automatically removes any duplicate elements. It then finds the intersection of these sets, which gives us the common elements. Finally, it converts the resulting set back to a list and sorts it, giving us the common elements in ascending order.
+This function works by first converting the input lists to sets, which automatically removes any duplicate values. Then it uses the `intersection` method of the set class to find the common elements between the two sets. Finally, it converts the resulting set back to a list and sorts it before returning it. The time complexity for this function is O(n log n) due to the sorting operation, where n is the number of common elements.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/58/turn_1_reasoning.txt

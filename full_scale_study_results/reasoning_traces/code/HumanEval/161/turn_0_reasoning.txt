@@ -3,33 +3,40 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-To solve this problem, we need to check each character in the string. If the character is a letter, we reverse its case. If it's not a letter, we keep it as it is. If the string contains no letters, we reverse the string.
+Reasoning:
 
-Here's how we can do it:
+Given a string, we are to determine if the string contains any letters. If it does, we are to reverse the case of the letters in the string. If it does not, we are to reverse the string. We can obtain a solution for this by performing the following steps:
 
-1. First, we need to check if the string contains any letters. We can do this by using the `isalpha()` method in Python, which checks if a string contains only letters. We use the `any()` function to check if any character in the string is a letter.
+1. Initialize a variable `letters` to keep track of the number of letters in the string. 
 
-2. If the string contains no letters, we simply return the reversed string using slicing `[::-1]`.
+2. Iterate through all the characters in the string. On each iteration, we would check if the character is a letter. If it is, we would increment the `letters` variable by one and reverse the case of the letter. If it is not, we would keep the character as it is.
 
-3. If the string contains letters, we iterate over each character in the string. If the character is a letter, we reverse its case using the `swapcase()` method in Python, which swaps the case of a string. If it's not a letter, we keep it as it is.
+3. After iterating through all the characters in the string, we would check if the `letters` variable is equal to zero. If it is, it means that there are no letters in the string. Thus, we would reverse the string. If it is not, we would return the string as it is.
 
-4. We join all the characters back into a string and return the result.
+Implementation:
 
-Here's the Python function that implements this logic:
+Now we would implement the steps in code as follows:
 
 ```python
 def solve(s):
-    if not any(c.isalpha() for c in s):
-        return s[::-1]
+    letters = 0
+    result = ''
+    for char in s:
+        if char.isalpha():
+            letters += 1
+            if char.islower():
+                result += char.upper()
+            else:
+                result += char.lower()
+        else:
+            result += char
+    if letters == 0:
+        return result[::-1]
     else:
-        return ''.join(c.swapcase() if c.isalpha() else c for c in s)
+        return result
 ```
 
-This function works as follows:
-
-- The `any(c.isalpha() for c in s)` part checks if any character in the string is a letter. If no characters are letters, it returns the reversed string `s[::-1]`.
-
-- The `''.join(c.swapcase() if c.isalpha() else c for c in s)` part iterates over each character in the string. If the character is a letter, it reverses its case using `c.swapcase()`. If it's not a letter, it keeps it as it is. The `join()` method then joins all the characters back into a string.
+This function works by iterating through each character in the string. If the character is a letter, it increments the `letters` variable and appends the reversed case of the letter to the `result` string. If the character is not a letter, it appends the character as it is to the `result` string. After iterating through all the characters, it checks if the `letters` variable is zero. If it is, it returns the reversed `result` string. If it is not, it returns the `result` string as it is.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/161/turn_0_reasoning.txt

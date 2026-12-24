@@ -7,49 +7,34 @@ Reasoning:
 
 Given a dictionary, we are to determine if all the keys in the dictionary are either in lower case or upper case. We can obtain a solution for this by performing the following steps:
 1. Check if the dictionary is empty. If it is, we would return False
-2. Initialize two variables `lower` and `upper` to keep track of the number of keys in the dictionary that are in lower case and upper case respectively
-3. Iterate through all the keys in the dictionary. On each iteration, we would check if the key is a string. If it is, we would increment the `lower` variable if the key is in lower case and increment the `upper` variable if the key is in upper case
-4. After iterating through all the keys in the dictionary, we would check if the number of keys in the dictionary is equal to the number of keys in lower case or the number of keys in the dictionary is equal to the number of keys in upper case. If it is, we would return True else we would return False
+2. Initialize two variables `lower_case` and `upper_case` to keep track of the number of keys in the dictionary that are in lower case and upper case respectively
+3. Iterate through all the keys in the dictionary. On each iteration, we would check if the key is a string and if it is in lower case. If it is, we would increment the `lower_case` variable by 1. If it is not, we would check if the key is a string and if it is in upper case. If it is, we would increment the `upper_case` variable by 1
+4. Finally, we would check if the number of keys in the dictionary is equal to the number of keys in lower case or if the number of keys in the dictionary is equal to the number of keys in upper case. If it is, we would return True else we would return False
 
-Example
-----------
-Suppose we have a single test case such that the dictionary is `{"a":"apple", "b":"banana"}`. Since the dictionary is not empty and all the keys in the dictionary are in lower case, the output would be `True`
+Plan:
+1. Check if the dictionary is empty. If it is, return False
+2. Initialize two variables `lower_case` and `upper_case` to keep track of the number of keys in the dictionary that are in lower case and upper case respectively
+3. Iterate through all the keys in the dictionary. On each iteration, check if the key is a string and if it is in lower case. If it is, increment the `lower_case` variable by 1. If it is not, check if the key is a string and if it is in upper case. If it is, increment the `upper_case` variable by 1
+4. Finally, check if the number of keys in the dictionary is equal to the number of keys in lower case or if the number of keys in the dictionary is equal to the number of keys in upper case. If it is, return True else return False
 
-Suppose we have a single test case such that the dictionary is `{"a":"apple", "A":"banana", "B":"banana"}`. Since the dictionary is not empty and not all the keys in the dictionary are in lower case or upper case, the output would be `False`
+Let's implement this plan in code.
 
-Suppose we have a single test case such that the dictionary is `{"a":"apple", 8:"banana", "a":"apple"}`. Since the dictionary is not empty and not all the keys in the dictionary are in lower case or upper case, the output would be `False`
+Implementation:
 
-Suppose we have a single test case such that the dictionary is `{"Name":"John", "Age":"36", "City":"Houston"}`. Since the dictionary is not empty and not all the keys in the dictionary are in lower case or upper case, the output would be `False`
-
-Suppose we have a single test case such that the dictionary is `{"STATE":"NC", "ZIP":"12345" }`. Since the dictionary is not empty and all the keys in the dictionary are in upper case, the output would be `True`
-
-Implementation
--------------------
-We can implement the solution as follows: 
-
-```python
 def check_dict_case(dict):
-    # check if dictionary is empty
     if not dict:
         return False
 
-    # initialize variables to keep track of the number of keys in lower case and upper case
-    lower, upper = 0, 0
+    lower_case = 0
+    upper_case = 0
 
-    # iterate through all the keys in the dictionary
-    for key in dict.keys():
-        # check if key is a string
-        if isinstance(key, str):
-            # check if key is in lower case
-            if key.islower():
-                lower += 1
-            # check if key is in upper case
-            elif key.isupper():
-                upper += 1
+    for key in dict:
+        if isinstance(key, str) and key.islower():
+            lower_case += 1
+        elif isinstance(key, str) and key.isupper():
+            upper_case += 1
 
-    # check if all keys are in lower case or upper case
-    return len(dict) == lower or len(dict) == upper
-```
+    return len(dict) == lower_case or len(dict) == upper_case
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/95/turn_2_reasoning.txt

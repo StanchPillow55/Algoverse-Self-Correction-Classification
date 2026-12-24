@@ -3,28 +3,32 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-The problem is asking to return the list that has a total number of characters in all the strings of the list less than the other list. If the two lists have the same number of characters, return the first list.
+First, let's understand the problem. We are given two lists of strings. We need to return the list which has the total number of characters in all its strings less than the other list. If both lists have the same total number of characters, we return the first list.
 
-To solve the problem I will use the following steps
-- Initialize two variables to 0, these will be used to store the total number of characters in each list.
-- Iterate over the first list and for each string, add the length of the string to the first variable.
-- Repeat the same process for the second list.
-- Finally, if the total number of characters in the first list is less than or equal to the total in the second list, return the first list. Otherwise, return the second list.
+To solve this problem, we can follow these steps:
 
-Now I will implement this in code.
+1. Initialize two variables, `count1` and `count2`, to 0. These will hold the total number of characters in `lst1` and `lst2` respectively.
+
+2. Iterate over each string in `lst1` and add the length of the string to `count1`.
+
+3. Repeat step 2 for `lst2`, adding the length of each string to `count2`.
+
+4. If `count1` is less than or equal to `count2`, return `lst1`. Otherwise, return `lst2`.
+
+Now, let's implement this in code.
 
 ```python
 def total_match(lst1, lst2):
-    total_chars_lst1 = sum(len(word) for word in lst1)
-    total_chars_lst2 = sum(len(word) for word in lst2)
+    count1 = sum(len(s) for s in lst1)
+    count2 = sum(len(s) for s in lst2)
     
-    if total_chars_lst1 <= total_chars_lst2:
+    if count1 <= count2:
         return lst1
     else:
         return lst2
 ```
 
-This function works by using a generator expression to sum up the lengths of all the words in each list. It then compares these totals and returns the appropriate list. The use of the `sum` function with a generator expression is a common Python idiom for summing up a series of numbers generated on-the-fly.
+This function works by using a generator expression to sum the lengths of all strings in each list. It then compares these totals and returns the appropriate list. The use of the `<=` operator ensures that `lst1` is returned when the totals are equal.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/74/turn_0_reasoning.txt

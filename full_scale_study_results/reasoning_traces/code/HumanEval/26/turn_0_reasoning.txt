@@ -5,16 +5,14 @@ Dataset Type: code
 
 Reasoning:
 
-Given a list of integers, we are to determine a list of integers that do not have any duplicates. We can obtain a solution for this by performing the following steps: 
+Given a list of integers, we are to determine a list of integers that do not contain any duplicates. We can obtain a solution for this by performing the following steps: 
 
 - Initialize an empty list to keep track of the unique elements in the list
 - Iterate through all the elements in the list
-- On each iteration, check if the current element exists in the list of unique elements
-- If it does not exist, add it to the list of unique elements
-- If it does exist, remove it from the list of unique elements
-- At the end of the iteration, return the list of unique elements
+- On each iteration, we would check if the current element in the list exists in the list of unique elements. If it does not exist, we would add it to the list of unique elements
+- Finally we would return the list of unique elements
 
-This approach ensures that we maintain the order of the elements in the list as we are iterating through the list in the order that the elements appear. Also, by checking if an element exists in the list of unique elements before adding it, we ensure that we only add elements that have not been added before, thus eliminating duplicates.
+By doing this, we would be able to maintain the order of the elements in the list and also remove any duplicates from the list.
 
 Let's implement this now.
 
@@ -26,16 +24,12 @@ from typing import List
 def remove_duplicates(numbers: List[int]) -> List[int]:
     unique_numbers = []
     for number in numbers:
-        if number in unique_numbers:
-            unique_numbers.remove(number)
-        else:
+        if number not in unique_numbers:
             unique_numbers.append(number)
     return unique_numbers
 ```
 
-This function works by iterating through the list of numbers. For each number, it checks if the number is in the list of unique numbers. If it is, it removes the number from the list of unique numbers. If it is not, it adds the number to the list of unique numbers. At the end of the function, it returns the list of unique numbers.
-
-This function assumes that the input list of numbers does not contain any non-integer values. If the list does contain non-integer values, the function may not work as expected.
+This function works by iterating over the input list and adding each number to the `unique_numbers` list if it's not already there. This ensures that each number only appears once in the `unique_numbers` list, and that the order of numbers is preserved from the input list. The `unique_numbers` list is then returned as the result.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/26/turn_0_reasoning.txt

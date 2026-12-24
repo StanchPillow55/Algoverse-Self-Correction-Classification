@@ -8,24 +8,19 @@ Reasoning:
 Given a list of integers, we are to sort the list in ascending order based on the sum of their digits. If there are several items with similar sum of their digits, we are to order them based on their index in the original list. 
 
 We can obtain a solution for this by performing the following steps:
-1. Define a helper function `digit_sum` that takes an integer as input and returns the sum of its digits. This function will convert the integer to a string, iterate over each character in the string, convert each character back to an integer, and sum them up.
-2. Use the built-in `sorted` function to sort the input list. The `key` argument of the `sorted` function will be a tuple. The first element of the tuple will be the sum of the digits of the number (obtained by calling the `digit_sum` function), and the second element of the tuple will be the index of the number in the original list. This will ensure that if two numbers have the same sum of digits, they will be ordered based on their original order in the list.
+1. Initialize a list to keep track of the sum of the digits of each element in the list. For each element in the list, we would calculate the sum of the digits and append it to our list
+2. Next, we would sort the list of sums and the original list in parallel. We would sort the list of sums in ascending order and the original list according to the order of the sorted list of sums. 
 
-Implementation:
+In python, we can use the built-in `sorted` function to sort the list. The `sorted` function takes two arguments: the list to sort and a key function that computes a value for each element in the list. The elements are then sorted based on these computed values. In this case, the key function would be a lambda function that returns the sum of the digits of a number.
 
-Below is the Python function that implements the above approach: 
+Approach:
+1. Define a function `order_by_points` that takes a list `nums` as input.
+2. Use the `sorted` function to sort `nums`. The key function should be a lambda function that computes the sum of the digits of a number.
+3. Return the sorted list.
 
-```python
-def order_by_points(nums):
-    def digit_sum(n):
-        return sum(int(digit) for digit in str(abs(n)))
+Implementation: 
 
-    return sorted(nums, key=lambda x: (digit_sum(x), nums.index(x)))
-```
-
-In the `digit_sum` function, we use `abs(n)` to handle negative numbers, because the problem statement does not specify how to handle them, and it makes sense to treat them as if they were positive for the purpose of this problem.
-
-The `sorted` function sorts the list in ascending order by default, which is what we want. The `key` argument is a function that takes an element from the list and returns a value that will be used for sorting. In this case, we use a lambda function that returns a tuple. The `sorted` function will first compare the first elements of the tuples, and if they are equal, it will compare the second elements. This ensures that the list is sorted primarily by the sum of the digits, and secondarily by the original order of the elements.
+Let's implement this in code.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/145/turn_1_reasoning.txt

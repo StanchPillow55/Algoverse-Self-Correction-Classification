@@ -3,41 +3,36 @@ Turn: 0
 Dataset Type: code
 ==================================================
 
-First, let's understand the problem. We are given a 2-dimensional list (or list of lists) and an integer. We need to find all occurrences of the integer in the list and return their coordinates as tuples. The coordinates are given as (row, column), both starting from 0. We need to sort the coordinates by rows in ascending order and by columns in descending order.
+The problem is asking to return a list of tuples where each tuple represents the coordinates (row, column) of the occurrences of a given integer in a 2D list. The tuples should be sorted by row in ascending order and by column in descending order.
 
-Here is the step-by-step approach to solve this problem:
+Here is the step-by-step reasoning and approach to solve this problem:
 
-1. Initialize an empty list to store the coordinates.
-2. Iterate over the list of lists using enumerate to get both the index and the sublist. The index will be the row number.
-3. For each sublist, iterate over it using enumerate to get both the index and the element. The index will be the column number.
-4. If the element is equal to the given integer, append a tuple of the row and column numbers to the list of coordinates.
-5. After finding all occurrences of the integer, sort the list of coordinates. Python's built-in sort function sorts tuples by the first element first and then by the second element. So, to sort the coordinates by rows in ascending order and by columns in descending order, we can sort the list twice: first by the second element in descending order and then by the first element in ascending order.
-6. Return the sorted list of coordinates.
+1. Initialize an empty list to store the coordinates of the occurrences of the given integer.
 
-Now, let's implement this approach in Python:
+2. Iterate over the 2D list using enumerate to get both the index and the value of each element. The index will represent the row number.
+
+3. For each row, iterate over it again using enumerate to get both the index and the value of each element. The index will represent the column number.
+
+4. If the current element is equal to the given integer, add a tuple with the coordinates (row, column) to the list.
+
+5. After iterating over the entire 2D list, sort the list of tuples by the first element of each tuple (the row) in ascending order and by the second element of each tuple (the column) in descending order.
+
+6. Return the sorted list of tuples.
+
+Here is the Python function that implements this approach:
 
 ```python
 def get_row(lst, x):
-    # Step 1: Initialize an empty list to store the coordinates
     coordinates = []
-    
-    # Step 2: Iterate over the list of lists
-    for i, sublist in enumerate(lst):
-        # Step 3: Iterate over each sublist
-        for j, element in enumerate(sublist):
-            # Step 4: If the element is equal to the given integer, append the coordinates to the list
-            if element == x:
+    for i, row in enumerate(lst):
+        for j, value in enumerate(row):
+            if value == x:
                 coordinates.append((i, j))
-    
-    # Step 5: Sort the list of coordinates
-    coordinates.sort(key=lambda coord: coord[1], reverse=True)  # Sort by columns in descending order
-    coordinates.sort(key=lambda coord: coord[0])  # Sort by rows in ascending order
-    
-    # Step 6: Return the sorted list of coordinates
+    coordinates.sort(key=lambda coord: (coord[0], -coord[1]))
     return coordinates
 ```
 
-This function works by iterating over the list of lists and checking each element. If the element is equal to the given integer, it appends the coordinates to the list. After finding all occurrences of the integer, it sorts the list of coordinates by rows in ascending order and by columns in descending order. Finally, it returns the sorted list of coordinates.
+This function works by first creating a list of all coordinates where the given integer is found. It then sorts this list by row in ascending order and by column in descending order using a custom sort key. The sort key is a function that takes a coordinate and returns a tuple where the first element is the row and the second element is the negated column. This ensures that the coordinates are sorted in the desired order.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/87/turn_0_reasoning.txt

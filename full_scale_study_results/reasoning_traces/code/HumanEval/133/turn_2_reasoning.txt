@@ -7,30 +7,34 @@ Reasoning:
 
 Given a list of numbers, we are to determine the sum of the square of each number in the list. We can obtain a solution for this by performing the following steps:
 1. Iterate through all the elements in the list
-2. For each element in the list, we would find the ceiling of the number. The ceiling of a number is the smallest integer greater than or equal to the number. In python, we can use the `math.ceil()` function to find the ceiling of a number.
-3. After finding the ceiling of the number, we would then find the square of the number by multiplying the number by itself.
-4. We would then sum up all the squared numbers and return the sum as the output
+2. For each element in the list, round it up to the nearest integer and square it
+3. Sum up all the squared numbers and return the sum as the output
 
-Example
-----------
-Suppose we have a single test case such that the list is equal to [1,2,3]. The ceiling of each number in the list is [1,2,3]. The square of each number in the list is [1,4,9]. The sum of the square of each number in the list is equal to 14
+Approach:
 
-Suppose we have a single test case such that the list is equal to [1.4,4.2,0]. The ceiling of each number in the list is [2,5,0]. The square of each number in the list is [4,25,0]. The sum of the square of each number in the list is equal to 29
+1. Initialize a variable `sum` to 0. This will hold the sum of the squares of the numbers in the list.
+2. Iterate through the list of numbers. For each number, round it up to the nearest integer using the `math.ceil()` function, square it using the `**` operator, and add it to `sum`.
+3. After the loop, return `sum`.
 
-Implementation
--------------------
-We can implement this in python by first importing the `math` module. We would then iterate through all the elements in the list, find the ceiling of each number, square the number and sum up all the squared numbers. We would then return the sum as the output. 
+Implementation:
 
-Here is the python function that implements the above approach: 
+Let's implement this in a function `sum_squares(lst)`. We'll need to import the `math` module to use the `math.ceil()` function. 
+
+Here is the Python code for the above approach:
 
 ```python
 import math
 
 def sum_squares(lst):
-    return sum(math.ceil(i)**2 for i in lst)
+    sum = 0
+    for num in lst:
+        sum += math.ceil(num) ** 2
+    return sum
 ```
 
-This function uses a generator expression to iterate over the elements in the list, calculates the square of the ceiling of each element, and sums them up. The `math.ceil()` function is used to round up each element to the nearest integer, and the `**` operator is used to square each element. The `sum()` function is then used to add up all the squared elements.
+This function works by iterating through each number in the list, rounding it up to the nearest integer, squaring it, and adding it to the sum. The `math.ceil()` function is used to round up the number, and the `**` operator is used to square it. The sum of the squares is then returned. 
+
+This function should work for any list of numbers, including lists with negative numbers and floating-point numbers. The `math.ceil()` function rounds up to the nearest integer, so it will correctly handle negative numbers and floating-point numbers. The squaring operation and the addition operation are also well-defined for all numbers, so they will not cause any problems.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/133/turn_2_reasoning.txt

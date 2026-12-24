@@ -5,34 +5,29 @@ Dataset Type: code
 
 Reasoning:
 
-Given two strings `a` and `b`, we are to determine if the second word or any of its rotations is a substring in the first word. We can obtain a solution for this by performing the following steps:
-- First, we would check if the string `b` is a substring of `a`. If it is, we would return `True`
-- If it is not, we would generate all possible rotations of the string `b` and check if any of the rotations is a substring of `a`. If it is, we would return `True`
-- If none of the rotations of `b` is a substring of `a`, we would return `False`
+Given two words, we are to determine if the second word or any of its rotations is a substring in the first word. We can obtain a solution for this by performing the following steps:
+1. We would iterate through all the characters in the second word
+2. On each iteration, we would rotate the second word by one character to the left. This can be done by taking the substring of the second word from the first character to the end and appending the first character of the second word to the end of the substring.
+3. We would then check if the rotated word is a substring of the first word. If it is, we would output True
+4. If after iterating through all the characters in the second word, we do not find a rotation that is a substring of the first word, we would output False
 
-Implementation:
+Example
+----------
+Suppose we have a single test case such that the first word is "hello" and the second word is "ell". The rotations of the second word are "ell", "lle" and "ell". Since "ell" is a substring of the first word, we would output True
 
-In Python, we can implement this as follows:
+Implementation
+-------------------
+We can implement this solution in python as follows:
 
-```python
 def cycpattern_check(a , b):
-    # check if b is a substring of a
-    if b in a:
-        return True
-
-    # generate all rotations of b
-    rotations = [b[i:] + b[:i] for i in range(len(b))]
-
-    # check if any rotation is a substring of a
-    for rotation in rotations:
-        if rotation in a:
+    # iterate through all the characters in the second word
+    for i in range(len(b)):
+        # rotate the second word by one character to the left
+        b = b[1:] + b[0]
+        # check if the rotated word is a substring of the first word
+        if b in a:
             return True
-
-    # if no rotation is a substring of a, return False
     return False
-```
-
-This function works by first checking if `b` is a substring of `a`. If it is, the function immediately returns `True`. If `b` is not a substring of `a`, the function generates all possible rotations of `b` and checks if any of them is a substring of `a`. If any rotation is a substring of `a`, the function returns `True`. If no rotation is a substring of `a`, the function returns `False`.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/154/turn_0_reasoning.txt

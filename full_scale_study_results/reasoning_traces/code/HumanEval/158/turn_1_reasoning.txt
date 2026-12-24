@@ -5,44 +5,42 @@ Dataset Type: code
 
 Reasoning:
 
-Given a list of words, we are to determine the word with the maximum number of unique characters. If multiple strings have the maximum number of unique characters, we are to return the one which comes first in lexicographical order. 
+Given a list of strings, we are to determine the string with the maximum number of unique characters. If multiple strings have the maximum number of unique characters, we are to return the one which comes first in lexicographical order. 
 
-We can obtain a solution for this by performing the following steps:
-1. Initialize a variable `max_unique_chars` to keep track of the maximum number of unique characters in a word and a variable `max_word` to keep track of the word with the maximum number of unique characters.
-2. Iterate through all the words in the list. On each iteration, we would calculate the number of unique characters in the word by converting the word to a set (since sets only contain unique elements) and getting the length of the set.
-3. We would then check if the number of unique characters in the current word is greater than `max_unique_chars`. If it is, we update `max_unique_chars` and `max_word`.
-4. If the number of unique characters in the current word is equal to `max_unique_chars`, we check if the current word comes before `max_word` in lexicographical order. If it does, we update `max_word`.
-5. After iterating through all the words, we return `max_word` as the word with the maximum number of unique characters.
+We can obtain a solution for this by performing the following steps: 
+- Initialize a variable `max_unique_chars` to keep track of the maximum number of unique characters and a variable `max_word` to keep track of the word with the maximum number of unique characters. 
+- Next, we would iterate through all the words in the list of strings. On each iteration, we would find the number of unique characters in the current word by converting the word to a set and finding the length of the set. 
+- If the number of unique characters in the current word is greater than `max_unique_chars`, we would update `max_unique_chars` and `max_word` with the number of unique characters in the current word and the current word respectively. 
+- If the number of unique characters in the current word is equal to `max_unique_chars`, we would compare the current word and `max_word` lexicographically and update `max_word` with the word that comes first in lexicographical order. 
+- Finally, we would return `max_word` as the word with the maximum number of unique characters.
 
 Plan:
-1. Define the function `find_max(words)`. Initialize `max_unique_chars` to 0 and `max_word` to an empty string.
-2. Iterate through all the words in the list. On each iteration, calculate the number of unique characters in the word by converting the word to a set and getting the length of the set.
-3. Check if the number of unique characters in the current word is greater than `max_unique_chars`. If it is, update `max_unique_chars` and `max_word`.
-4. If the number of unique characters in the current word is equal to `max_unique_chars`, check if the current word comes before `max_word` in lexicographical order. If it does, update `max_word`.
-5. After iterating through all the words, return `max_word`.
+1. Initialize `max_unique_chars` to 0 and `max_word` to an empty string.
+2. Iterate through all the words in the list of strings.
+3. On each iteration, find the number of unique characters in the current word by converting the word to a set and finding the length of the set.
+4. If the number of unique characters in the current word is greater than `max_unique_chars`, update `max_unique_chars` and `max_word` with the number of unique characters in the current word and the current word respectively.
+5. If the number of unique characters in the current word is equal to `max_unique_chars`, compare the current word and `max_word` lexicographically and update `max_word` with the word that comes first in lexicographical order.
+6. Return `max_word`.
 
 Let's implement this now.
 
-Implementation: 
+Implementation:
 
 ```python
 def find_max(words):
     max_unique_chars = 0
     max_word = ""
-
     for word in words:
         unique_chars = len(set(word))
         if unique_chars > max_unique_chars:
             max_unique_chars = unique_chars
             max_word = word
         elif unique_chars == max_unique_chars:
-            if word < max_word:
-                max_word = word
-
+            max_word = min(max_word, word)
     return max_word
 ```
 
-This function works by iterating through all the words in the list and keeping track of the word with the maximum number of unique characters. If multiple words have the same number of unique characters, it keeps track of the one that comes first in lexicographical order. It uses the built-in `set` function to get the unique characters in a word and the built-in `len` function to get the number of unique characters. It also uses the less than operator to compare words in lexicographical order.
+This function works by iterating over each word in the input list, counting the number of unique characters in each word, and keeping track of the word with the maximum number of unique characters. If two words have the same number of unique characters, the function uses the `min` function to select the word that comes first in lexicographical order. The function returns the word with the maximum number of unique characters.
 
 ==================================================
 Trace saved at: full_scale_study_results/reasoning_traces/code/HumanEval/158/turn_1_reasoning.txt
