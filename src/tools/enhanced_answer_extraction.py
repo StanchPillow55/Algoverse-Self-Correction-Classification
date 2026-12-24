@@ -34,14 +34,6 @@ class AnswerExtractor(ABC):
             return float(cleaned)
         except (ValueError, TypeError):
             return None
-    
-    def _find_closest_match(self, candidates: Dict[str, float], target: float) -> str:
-        """Find the candidate value closest to target"""
-        if not candidates or target is None:
-            return str(list(candidates.values())[0]) if candidates else "N/A"
-        
-        best_key = min(candidates.keys(), key=lambda k: abs(candidates[k] - target))
-        return str(candidates[best_key])
 
 class CoffeeAnswerExtractor(AnswerExtractor):
     """Coffee domain-specific answer extractor"""
@@ -78,21 +70,9 @@ class CoffeeAnswerExtractor(AnswerExtractor):
                     min_price = tool_result["min_price"]
                     max_price = tool_result["max_price"]
                     
-                    # Calculate various interpretations
-                    candidates = {
-                        "simple_average": (min_price + max_price) / 2,
-                        "sum": min_price + max_price,
-                        "min": min_price,
-                        "max": max_price
-                    }
-                    
-                    # Find best match to expected answer
-                    expected_num = self._parse_number(expected_answer)
-                    if expected_num:
-                        return self._find_closest_match(candidates, expected_num)
-                    
-                    # Default to simple average
-                    return str(candidates["simple_average"])
+                    # The midpoint is the best guess when the tool gives only the extremes.
+                    # Never look at the reference answer to choose between readings.
+                    return str((min_price + max_price) / 2)
                 
                 # Look for direct average value
                 if "average_price" in tool_result:
@@ -101,7 +81,7 @@ class CoffeeAnswerExtractor(AnswerExtractor):
         return "N/A"
     
     def _extract_range(self, tool_results: List[Dict[str, Any]], expected_answer: str) -> str:
-        """Extract price range - handle various interpretations of 'range'"""
+        """Extract the price range: highest minus lowest"""
         
         for result in tool_results:
             if not result.get("success"):
@@ -113,22 +93,7 @@ class CoffeeAnswerExtractor(AnswerExtractor):
                     min_price = tool_result["min_price"]
                     max_price = tool_result["max_price"]
                     
-                    # Different interpretations of "range"
-                    candidates = {
-                        "sum": min_price + max_price,  # Often what's expected
-                        "difference": max_price - min_price,  # Mathematical range
-                        "max": max_price,
-                        "min": min_price,
-                        "average": (min_price + max_price) / 2
-                    }
-                    
-                    # Find best match to expected answer
-                    expected_num = self._parse_number(expected_answer)
-                    if expected_num:
-                        return self._find_closest_match(candidates, expected_num)
-                    
-                    # For "range" questions, default to sum (common in ToolQA)
-                    return str(candidates["sum"])
+                    return str(round(max_price - min_price, 2))
         
         return "N/A"
     

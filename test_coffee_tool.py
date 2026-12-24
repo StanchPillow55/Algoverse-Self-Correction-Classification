@@ -56,7 +56,7 @@ def test_coffee_tool():
     
     # Test available functions
     print("Available functions:")
-    for func in coffee_tool.get_available_functions():
+    for func in coffee_tool.get_functions():
         print(f"  - {func}")
 
 if __name__ == "__main__":
