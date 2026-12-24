@@ -144,7 +144,7 @@ def run_single_ensemble_experiment(config_path: str, dataset: str, output_dir: s
         
         print(f"✅ Ensemble experiment completed successfully!")
         print(f"📁 Results saved to: {output_path}")
-        print(f"🎯 Final accuracy: {results.get('summary', {}).get('final_accuracy_mean', 'N/A'):.3f}")
+        print(f"🎯 Final accuracy: {results.get('summary', {}).get('final_accuracy_mean', 0):.3f}")
         
         return results
         
@@ -168,7 +168,7 @@ def run_batch_ensemble_experiments(configs_dir: str, dataset: str, output_dir: s
         raise FileNotFoundError(f"Configs directory not found: {configs_dir}")
     
     # Find all JSON config files
-    config_files = list(configs_path.glob("*.json"))
+    config_files = sorted(configs_path.glob("*.json"))
     if not config_files:
         raise ValueError(f"No configuration files found in {configs_dir}")
     
@@ -192,7 +192,7 @@ def run_batch_ensemble_experiments(configs_dir: str, dataset: str, output_dir: s
                 # Load config, apply override, and save temporarily
                 temp_config = load_ensemble_config(config_path)
                 temp_config = config_override_fn(temp_config)
-                temp_config_path = output_dir / f"temp_{config_name}_config.json"
+                temp_config_path = Path(output_dir) / f"temp_{config_name}_config.json"
                 Path(output_dir).mkdir(parents=True, exist_ok=True)
                 with open(temp_config_path, 'w') as f:
                     json.dump(temp_config, f, indent=2)

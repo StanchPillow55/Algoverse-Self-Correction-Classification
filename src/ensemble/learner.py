@@ -5,15 +5,50 @@ from collections import Counter
 import random
 import time
 
+from src.agents.demo import demo_answer
+from src.eval.reasoning_extractor import ReasoningExtractor
+from src.metrics.accuracy import dataset_kind, extract_answer
+from src.rts.instructions import instruction_text
+from src.scaling.model_registry import MODEL_REGISTRY
+
 def _first_number(s: str):
     m = re.search(r'[-+]?\d+(?:\.\d+)?', s or "")
     return m.group(0) if m else None
 
+VOTING_STRATEGIES = ("majority_with_confidence", "weighted_confidence", "consensus_detection", "adaptive")
+
+# Rough size of one answer, used only to estimate cost before a call.
+_EXPECTED_OUTPUT_TOKENS = 700
+
+
+def _price_per_1k(model: str) -> float | None:
+    for config in MODEL_REGISTRY.values():
+        if config.api_model_name == model:
+            return config.cost_per_1k_tokens
+    return None
+
+
 class EnsembleLearnerBot:
+    """Ask several models the same question and vote on their final answers."""
+
+    # answer() returns the voted answer; the text holds every model's response.
+    returns_final_answer = True
+
     def __init__(self, provider: str = "demo", model: str | None = None, ensemble_size: int = 3, 
                  ensemble_models: List[str] = None, ensemble_configs: List[Dict[str, str]] = None,
-                 error_handler = None):
+                 error_handler = None, voting_strategy: str = None,
+                 cost_optimization: Dict[str, Any] = None, dynamic_sizing: Dict[str, Any] = None):
         self.provider = provider
+        self.voting_strategy = os.getenv("ENSEMBLE_VOTING_STRATEGY") or voting_strategy or "adaptive"
+        if self.voting_strategy not in VOTING_STRATEGIES:
+            raise ValueError(f"Unknown voting strategy {self.voting_strategy!r}; use one of {VOTING_STRATEGIES}")
+        self.cost_optimization = cost_optimization or {}
+        self.dynamic_sizing = dynamic_sizing or {}
+        if self.dynamic_sizing.get("enabled"):
+            ensemble_size = min(ensemble_size, self.dynamic_sizing.get("max_size", ensemble_size))
+        self.last_votes: List[Dict[str, Any]] = []
+        self.last_voting: Dict[str, Any] = {}
+        self._extractor = ReasoningExtractor()
         self.ensemble_size = ensemble_size
         
         # Support for heterogeneous ensembles with different providers
@@ -32,7 +67,7 @@ class EnsembleLearnerBot:
             if provider == "anthropic":
                 default_models = [
                     "claude-3-haiku-20240307", 
-                    "claude-3-5-sonnet-20241210", 
+                    "claude-3-5-sonnet-20241022", 
                     "claude-3-opus-20240229"
                 ]
             elif provider == "openai":
@@ -70,11 +105,11 @@ class EnsembleLearnerBot:
             # Map short names to full API model names
             anthropic_mapping = {
                 "claude-haiku": "claude-3-haiku-20240307",
-                "claude-sonnet": "claude-3-5-sonnet-20241210",  # Updated to Claude 3.5
+                "claude-sonnet": "claude-3-5-sonnet-20241022",  # Updated to Claude 3.5
                 "claude-opus": "claude-3-opus-20240229",
                 "claude-3-haiku": "claude-3-haiku-20240307",
-                "claude-3-sonnet": "claude-3-5-sonnet-20241210",  # Updated to Claude 3.5
-                "claude-3.5-sonnet": "claude-3-5-sonnet-20241210",  # New mapping for 3.5
+                "claude-3-sonnet": "claude-3-5-sonnet-20241022",  # Updated to Claude 3.5
+                "claude-3.5-sonnet": "claude-3-5-sonnet-20241022",  # New mapping for 3.5
                 "claude-3-opus": "claude-3-opus-20240229"
             }
             return anthropic_mapping.get(model, model)
@@ -85,119 +120,137 @@ class EnsembleLearnerBot:
                sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
         """Ensemble answer method using majority voting across multiple models"""
         
-        # Special handling for demo mode - use single model behavior
+        self.last_votes = []
+        self.last_voting = {}
+        # Demo mode makes no calls and does not vote.
         if os.getenv("DEMO_MODE", "0") == "1" or self.provider == "demo":
-            return self._demo_answer(q)
-        
-        # Collect responses from all ensemble models
-        ensemble_responses = []
-        ensemble_confidences = []
-        ensemble_raw_texts = []
-        
+            return demo_answer(q)
+
+        if template:
+            template = instruction_text(template)
+        is_code_task = "Python programmer" in q or "Python function" in q or "def " in q
+
+        answers: List[str] = []
+        confidences: List[float] = []
+        raw_texts: List[str] = []
+        spent = 0.0
+        stopped = None
+
         for i, config in enumerate(self.ensemble_configs):
-            model = config['model']
-            model_provider = config['provider']
-            provider_key = f"{model_provider}:{model}"
-            
-            # Skip this model if error handler says we should
-            if self.error_handler and self.error_handler.should_skip_sample(f"{sample_id}_ensemble_{i}"):
-                print(f"Skipping {provider_key} due to previous errors")
-                ensemble_responses.append(f"SKIPPED_TOO_MANY_ERRORS")
-                ensemble_confidences.append(0.1)
-                ensemble_raw_texts.append(f"Model {i+1} ({provider_key}): SKIPPED - too many previous errors")
-                continue
-            
-            try:
-                # Get response from this specific model/provider combination
-                answer, confidence, raw_text = self._call_heterogeneous_model_resilient(
-                    q, template, model_provider, model, experiment_id, dataset_name, 
-                    f"{sample_id}_ensemble_{i}", turn_number
-                )
-                
-                ensemble_responses.append(answer)
-                ensemble_confidences.append(confidence)
-                ensemble_raw_texts.append(f"Model {i+1} ({model_provider}:{model}): {raw_text}")
-                
-            except Exception as e:
-                # Handle the error with error handler if available
-                if self.error_handler:
-                    should_continue, backoff_delay = self.error_handler.handle_api_error(
-                        e, model_provider, model, experiment_id, f"{sample_id}_ensemble_{i}", turn_number
+            model, provider = config['model'], config['provider']
+            key = f"{provider}:{model}"
+            estimate = self._estimate_cost(q, model)
+            stopped = self._stop_reason(answers, confidences, spent, estimate)
+            if stopped:
+                break
+
+            member_id = f"{sample_id}_ensemble_{i}"
+            vote, confidence = None, 0.1
+            if self.error_handler and self.error_handler.should_skip_sample(member_id):
+                text = "SKIPPED - too many previous errors"
+            else:
+                try:
+                    returned, confidence, text = self._call_heterogeneous_model_resilient(
+                        q, template, provider, model, experiment_id, dataset_name, member_id, turn_number
                     )
-                    
-                    if not should_continue:
-                        # Error handler decided to terminate
-                        raise e
-                    
-                    if backoff_delay and backoff_delay > 0:
-                        print(f"Backing off for {backoff_delay:.1f}s after error from {provider_key}")
-                        time.sleep(backoff_delay)
-                
-                # Track ensemble errors
-                self.ensemble_errors[provider_key] = self.ensemble_errors.get(provider_key, 0) + 1
-                
-                print(f"Warning: Ensemble model {model_provider}:{model} failed: {e}")
-                ensemble_responses.append(f"ERROR_{type(e).__name__}")
-                ensemble_confidences.append(0.1)
-                ensemble_raw_texts.append(f"Model {i+1} ({model_provider}:{model}): ERROR - {str(e)}")
-        
-        # Check ensemble health if error handler is available
+                    if returned.startswith(("ERROR_", "UNKNOWN_PROVIDER")):
+                        raise RuntimeError(f"{returned}: {text}")
+                    spent += estimate or 0.0
+                    vote = self._final_answer(text, q, dataset_name, is_code_task)
+                except Exception as error:
+                    confidence, text = 0.1, f"ERROR - {error}"
+                    self.ensemble_errors[key] = self.ensemble_errors.get(key, 0) + 1
+                    print(f"Warning: Ensemble model {key} failed: {error}")
+                    if self.error_handler:
+                        go_on, delay = self.error_handler.handle_api_error(
+                            error, provider, model, experiment_id, member_id, turn_number
+                        )
+                        if not go_on:
+                            raise
+                        if delay and delay > 0:
+                            time.sleep(delay)
+
+            # A member that failed, or gave no recognisable answer, does not vote.
+            answers.append(vote if vote is not None else "ERROR_NO_ANSWER")
+            confidences.append(confidence)
+            raw_texts.append(f"Model {i+1} ({key}): {text}")
+            self.last_votes.append({
+                "provider": provider, "model": model, "answer": vote, "confidence": confidence,
+                "response": text,
+            })
+
         if self.error_handler and not self.error_handler.check_ensemble_health(self.ensemble_errors):
-            print(f"🚨 Warning: Ensemble health degraded - too many model failures")
-            print(f"Error counts: {self.ensemble_errors}")
-        
-        # Determine voting strategy from configuration or default to adaptive
-        voting_strategy = os.getenv('ENSEMBLE_VOTING_STRATEGY', 'adaptive')
-        is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q)
-        
-        # Perform ensemble aggregation using selected strategy
-        if voting_strategy == 'majority_with_confidence':
-            final_answer, final_confidence, aggregation_info = self._aggregate_ensemble_responses(
-                ensemble_responses, ensemble_confidences, ensemble_raw_texts
-            )
-        elif voting_strategy == 'weighted_confidence':
-            final_answer, final_confidence, aggregation_info = self._weighted_confidence_voting(
-                ensemble_responses, ensemble_confidences
-            )
-        elif voting_strategy == 'consensus_detection':
-            final_answer, final_confidence, aggregation_info = self._consensus_detection_voting(
-                ensemble_responses, ensemble_confidences
-            )
-        elif voting_strategy == 'adaptive':
-            final_answer, final_confidence, aggregation_info = self._adaptive_voting(
-                ensemble_responses, ensemble_confidences, ensemble_raw_texts, is_code_task
-            )
+            print(f"Warning: many ensemble model failures: {self.ensemble_errors}")
+
+        strategy = self.voting_strategy
+        if strategy == 'weighted_confidence':
+            result = self._weighted_confidence_voting(answers, confidences)
+        elif strategy == 'consensus_detection':
+            result = self._consensus_detection_voting(answers, confidences)
+        elif strategy == 'adaptive':
+            result = self._adaptive_voting(answers, confidences, raw_texts, is_code_task)
         else:
-            # Default to majority with confidence
-            final_answer, final_confidence, aggregation_info = self._aggregate_ensemble_responses(
-                ensemble_responses, ensemble_confidences, ensemble_raw_texts
-            )
-        
+            result = self._aggregate_ensemble_responses(answers, confidences, raw_texts)
+        final_answer, final_confidence, aggregation_info = result
+
+        valid = [a for a in answers if not a.startswith("ERROR_")]
+        self.last_voting = {
+            "strategy": strategy,
+            "method": aggregation_info.get("voting_method", aggregation_info.get("method")),
+            "models_asked": len(answers),
+            "valid_votes": len(valid),
+            "consensus_ratio": round(max(Counter(valid).values()) / len(valid), 3) if valid else 0.0,
+            "estimated_cost_usd": round(spent, 6),
+            "stopped_early": stopped,
+        }
+
         # Create comprehensive response text
         combined_response = self._format_ensemble_response(
-            ensemble_raw_texts, final_answer, final_confidence, aggregation_info
+            raw_texts, final_answer, final_confidence, aggregation_info
         )
         
         return final_answer, final_confidence, combined_response
     
-    def _demo_answer(self, q: str) -> Tuple[str, float, str]:
-        """Demo mode answer - simplified for testing"""
-        try:
-            # Try to isolate the actual question portion if present
-            q_text = q
-            if "Question:\n" in q:
-                q_text = q.split("Question:\n",1)[1]
-            if "Output format:" in q_text:
-                q_text = q_text.split("Output format:",1)[0]
-            # Basic arithmetic eval for demo over the question only
-            expr = "".join(c for c in q_text if c in "0123456789+-*/. ")
-            val = eval(expr)
-            demo_answer = str(int(val)) if float(val).is_integer() else f"{val:.2f}"
-            demo_full_response = f"Let me solve this step by step.\n\nCalculating: {expr}\nResult: {demo_answer}\n\nTherefore, the answer is {demo_answer}."
-            return demo_answer, 0.95, demo_full_response
-        except:
-            return "0", 0.3, "I cannot solve this problem. The answer is 0."
-    
+    def _final_answer(self, text: str, q: str, dataset_name: str, is_code_task: bool) -> str | None:
+        """Reduce one model's response to the answer it votes for."""
+        if is_code_task:
+            names = re.findall(r"def\s+(\w+)\s*\(", q)
+            return self._extractor.extract_code_answer(text, names[-1] if names else "")[0]
+        return extract_answer(text, dataset_kind(dataset_name))
+
+    def _estimate_cost(self, q: str, model: str) -> float | None:
+        """Estimated USD for one call at about 4 characters per token; None if no price is known."""
+        price = _price_per_1k(model)
+        return None if price is None else (len(q) / 4 + _EXPECTED_OUTPUT_TOKENS) / 1000 * price
+
+    def _stop_reason(self, answers: List[str], confidences: List[float], spent: float,
+                     next_cost: float | None) -> str | None:
+        """Say why no more models should be asked, or None to go on."""
+        valid = [(a, c) for a, c in zip(answers, confidences) if not a.startswith("ERROR_")]
+        if not valid:
+            return None
+        counts = Counter(a for a, _ in valid).most_common()
+        leader, votes = counts[0]
+        cost = self.cost_optimization
+        if cost.get("enabled"):
+            limit = cost.get("max_cost_per_question")
+            if limit and next_cost is not None and spent + next_cost > limit:
+                return "cost_limit"
+            # Safe only for majority voting, where the others can no longer win.
+            runner_up = counts[1][1] if len(counts) > 1 else 0
+            remaining = len(self.ensemble_configs) - len(answers)
+            if (cost.get("early_stopping") and self.voting_strategy == "majority_with_confidence"
+                    and votes > runner_up + remaining):
+                return "majority_decided"
+        sizing = self.dynamic_sizing
+        if sizing.get("enabled") and len(answers) >= sizing.get("min_size", 3):
+            limits = sizing.get("early_stopping", {})
+            average = sum(c for a, c in valid if a == leader) / votes
+            if (votes / len(valid) >= limits.get("consensus_threshold", 0.8)
+                    and average >= limits.get("confidence_threshold", 0.9)):
+                return "consensus_reached"
+        return None
+
     def _call_heterogeneous_model_resilient(self, q: str, template: str | None = None, 
                                            provider: str = None, model: str = None,
                                            experiment_id: str = "unknown", dataset_name: str = "unknown", 
@@ -238,7 +291,7 @@ class EnsembleLearnerBot:
         """Call a specific model from a specific provider - supports heterogeneous ensembles"""
         
         if os.getenv("DEMO_MODE", "0") == "1" or provider == "demo":
-            return self._demo_answer(q)
+            return demo_answer(q)
         
         # Temporarily set the model and provider for this call
         original_model = self.model
@@ -269,21 +322,7 @@ class EnsembleLearnerBot:
                           sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
         """Call a single model - routes to appropriate provider method (legacy method for homogeneous ensembles)"""
         if os.getenv("DEMO_MODE", "0") == "1" or self.provider == "demo":
-            try:
-                # Try to isolate the actual question portion if present
-                q_text = q
-                if "Question:\n" in q:
-                    q_text = q.split("Question:\n",1)[1]
-                if "Output format:" in q_text:
-                    q_text = q_text.split("Output format:",1)[0]
-                # Basic arithmetic eval for demo over the question only
-                expr = "".join(c for c in q_text if c in "0123456789+-*/. ")
-                val = eval(expr)
-                demo_answer = str(int(val)) if float(val).is_integer() else f"{val:.2f}"
-                demo_full_response = f"Let me solve this step by step.\n\nCalculating: {expr}\nResult: {demo_answer}\n\nTherefore, the answer is {demo_answer}."
-                return demo_answer, 0.95, demo_full_response
-            except:
-                return "0", 0.3, "I cannot solve this problem. The answer is 0."
+            return demo_answer(q)
 
         if self.provider == "openai":
             return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number)
@@ -658,7 +697,8 @@ class EnsembleLearnerBot:
             f"Final Answer: {final_answer}",
             f"Ensemble Confidence: {final_confidence:.3f}",
             f"Voting Method: {aggregation_info.get('voting_method', aggregation_info.get('method', 'majority'))}",
-            f"Consensus: {aggregation_info.get('valid_responses', 0)}/{aggregation_info.get('total_responses', len(raw_texts))} models agreed",
+            f"Agreement with the most common answer: {self.last_voting['consensus_ratio']:.0%} of "
+            f"{self.last_voting['valid_votes']} votes",
             "",
             "=== INDIVIDUAL MODEL RESPONSES ==="
         ]

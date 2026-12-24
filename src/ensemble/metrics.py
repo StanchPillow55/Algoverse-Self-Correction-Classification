@@ -77,89 +77,52 @@ class EnsembleMetrics:
             "questions_requiring_multiple_turns": sum(1 for t in traces if len(t.get('turns', [])) > 1)
         }
     
+    @staticmethod
+    def _voted_turns(traces: List[Dict]) -> List[Dict]:
+        """Turns that recorded a vote. Demo runs and old traces have none."""
+        return [turn for trace in traces for turn in trace.get('turns', []) if turn.get('votes')]
+
     def _analyze_voting_patterns(self, traces: List[Dict]) -> Dict[str, Any]:
-        """Analyze ensemble voting patterns and strategies"""
-        
-        voting_methods = defaultdict(int)
-        consensus_ratios = []
-        tie_break_cases = 0
-        
-        for trace in traces:
-            for turn in trace.get('turns', []):
-                response_text = turn.get('response_text', '')
-                
-                # Extract voting information from ensemble response
-                if 'VOTING SUMMARY' in response_text:
-                    lines = response_text.split('\n')
-                    for line in lines:
-                        if 'Voting Method:' in line:
-                            method = line.split(':', 1)[1].strip()
-                            voting_methods[method] += 1
-                        elif 'Consensus Ratio:' in line:
-                            try:
-                                ratio = float(line.split(':', 1)[1].strip())
-                                consensus_ratios.append(ratio)
-                            except:
-                                pass
-                        elif 'majority_with_confidence_tiebreak' in line:
-                            tie_break_cases += 1
-        
+        """Which voting methods were used and how strong the agreement was."""
+        votings = [turn['voting'] for turn in self._voted_turns(traces)]
+        ratios = [v['consensus_ratio'] for v in votings]
+        methods = Counter(v['method'] for v in votings)
         return {
-            "voting_method_distribution": dict(voting_methods),
-            "average_consensus_ratio": round(np.mean(consensus_ratios), 3) if consensus_ratios else 0,
-            "consensus_ratio_std": round(np.std(consensus_ratios), 3) if consensus_ratios else 0,
-            "tie_break_cases": tie_break_cases,
-            "high_consensus_cases": sum(1 for r in consensus_ratios if r > 0.8),
-            "low_consensus_cases": sum(1 for r in consensus_ratios if r < 0.5)
+            "voted_turns": len(votings),
+            "voting_method_distribution": dict(methods),
+            "average_consensus_ratio": round(float(np.mean(ratios)), 3) if ratios else 0,
+            "consensus_ratio_std": round(float(np.std(ratios)), 3) if ratios else 0,
+            "tie_break_cases": methods.get('majority_with_confidence_tiebreak', 0),
+            "high_consensus_cases": sum(1 for r in ratios if r > 0.8),
+            "low_consensus_cases": sum(1 for r in ratios if r < 0.5),
+            "stopped_early": dict(Counter(v['stopped_early'] for v in votings if v['stopped_early'])),
+            "estimated_cost_usd": round(sum(v['estimated_cost_usd'] for v in votings), 6),
         }
-    
+
     def _analyze_individual_models(self, traces: List[Dict]) -> Dict[str, Any]:
-        """Analyze individual model performance within ensemble"""
-        
-        # This is a simplified version - in practice, you'd need to extract 
-        # individual model responses from the ensemble traces
-        
-        model_accuracies = {}
-        model_confidences = defaultdict(list)
-        
-        # Extract information from ensemble response texts
-        for trace in traces:
-            for turn in trace.get('turns', []):
-                response_text = turn.get('response_text', '')
-                is_correct = turn.get('accuracy', 0) == 1
-                
-                # Parse individual model responses if available
-                if 'INDIVIDUAL MODEL RESPONSES' in response_text:
-                    model_sections = response_text.split('--- Model ')[1:]  # Skip the first empty split
-                    
-                    for i, section in enumerate(model_sections):
-                        model_name = f"model_{i+1}"
-                        if model_name not in model_accuracies:
-                            model_accuracies[model_name] = []
-                        
-                        # For this simplified version, we'll assume all models 
-                        # contribute equally to the ensemble decision
-                        model_accuracies[model_name].append(is_correct)
-                        
-                        # Extract confidence if available
-                        conf = turn.get('self_conf', 0.5)
-                        model_confidences[model_name].append(conf)
-        
-        # Calculate per-model metrics
-        model_metrics = {}
-        for model, accuracies in model_accuracies.items():
-            model_metrics[model] = {
-                "accuracy": round(np.mean(accuracies), 4),
-                "total_questions": len(accuracies),
-                "average_confidence": round(np.mean(model_confidences[model]), 3) if model_confidences[model] else 0
+        """Accuracy of each member's own answers, turn by turn."""
+        results = defaultdict(list)
+        confidences = defaultdict(list)
+        for turn in self._voted_turns(traces):
+            for vote in turn['votes']:
+                name = f"{vote['provider']}:{vote['model']}"
+                # No usable answer counts as wrong, as it would for a single model.
+                results[name].append(vote['accuracy'] or 0)
+                confidences[name].append(vote['confidence'])
+        model_metrics = {
+            name: {
+                "accuracy": round(float(np.mean(scores)), 4),
+                "answers": len(scores),
+                "average_confidence": round(float(np.mean(confidences[name])), 3),
             }
-        
+            for name, scores in results.items()
+        }
         return {
             "individual_model_metrics": model_metrics,
-            "model_count": len(model_accuracies),
+            "model_count": len(model_metrics),
             "ensemble_vs_best_individual": self._calculate_ensemble_vs_best_individual(model_metrics, traces)
         }
-    
+
     def _calculate_ensemble_vs_best_individual(self, model_metrics: Dict, traces: List[Dict]) -> Dict[str, float]:
         """Compare ensemble performance to best individual model"""
         
@@ -167,7 +130,8 @@ class EnsembleMetrics:
             return {"improvement": 0.0, "best_individual_accuracy": 0.0}
         
         best_individual_acc = max(metrics["accuracy"] for metrics in model_metrics.values())
-        ensemble_acc = sum(1 for t in traces if t.get('final_accuracy', 0) == 1) / max(len(traces), 1)
+        # Compare the same turns that the members were scored on.
+        ensemble_acc = float(np.mean([turn.get('accuracy', 0) for turn in self._voted_turns(traces)]))
         
         improvement = ensemble_acc - best_individual_acc
         
@@ -179,55 +143,20 @@ class EnsembleMetrics:
         }
     
     def _analyze_disagreement_patterns(self, traces: List[Dict]) -> Dict[str, Any]:
-        """Analyze when and why models disagree"""
-        
-        disagreement_cases = []
-        full_agreement_cases = 0
-        partial_agreement_cases = 0
-        
-        for trace in traces:
-            for turn in trace.get('turns', []):
-                response_text = turn.get('response_text', '')
-                
-                # Check for disagreement indicators in response
-                if 'Response Distribution:' in response_text:
-                    # Extract distribution information
-                    lines = response_text.split('\n')
-                    for line in lines:
-                        if 'Response Distribution:' in line:
-                            try:
-                                # Parse distribution (simplified)
-                                dist_str = line.split(':', 1)[1].strip()
-                                unique_responses = len(eval(dist_str))  # Warning: eval is dangerous in production
-                                
-                                if unique_responses == 1:
-                                    full_agreement_cases += 1
-                                else:
-                                    partial_agreement_cases += 1
-                                    disagreement_cases.append({
-                                        "qid": trace.get('qid', 'unknown'),
-                                        "turn": turn,
-                                        "unique_responses": unique_responses,
-                                        "is_correct": turn.get('accuracy', 0) == 1
-                                    })
-                                break
-                            except:
-                                pass
-        
-        total_cases = full_agreement_cases + partial_agreement_cases
-        
+        """How often members disagree, and how accurate the vote is when they do."""
+        agreed, disagreed = [], []
+        for turn in self._voted_turns(traces):
+            answers = {vote['answer'] for vote in turn['votes'] if vote['answer'] is not None}
+            (agreed if len(answers) <= 1 else disagreed).append(turn.get('accuracy', 0))
+        total = len(agreed) + len(disagreed)
         return {
-            "disagreement_rate": round(partial_agreement_cases / max(total_cases, 1), 4),
-            "full_agreement_cases": full_agreement_cases,
-            "partial_agreement_cases": partial_agreement_cases,
-            "disagreement_success_rate": round(
-                sum(1 for case in disagreement_cases if case["is_correct"]) / max(len(disagreement_cases), 1), 4
-            ),
-            "agreement_success_rate": round(
-                full_agreement_cases / max(total_cases, 1), 4  # Simplified - assumes all agreements are correct
-            )
+            "disagreement_rate": round(len(disagreed) / max(total, 1), 4),
+            "full_agreement_cases": len(agreed),
+            "partial_agreement_cases": len(disagreed),
+            "disagreement_success_rate": round(float(np.mean(disagreed)), 4) if disagreed else 0,
+            "agreement_success_rate": round(float(np.mean(agreed)), 4) if agreed else 0,
         }
-    
+
     def _analyze_confidence_calibration(self, traces: List[Dict]) -> Dict[str, Any]:
         """Analyze how well ensemble confidence predicts correctness"""
         
@@ -273,25 +202,11 @@ class EnsembleMetrics:
     def _analyze_consensus_strength(self, traces: List[Dict]) -> Dict[str, Any]:
         """Analyze relationship between consensus strength and accuracy"""
         
-        consensus_accuracy_pairs = []
-        
-        for trace in traces:
-            for turn in trace.get('turns', []):
-                response_text = turn.get('response_text', '')
-                is_correct = turn.get('accuracy', 0) == 1
-                
-                # Extract consensus ratio
-                if 'Consensus Ratio:' in response_text:
-                    lines = response_text.split('\n')
-                    for line in lines:
-                        if 'Consensus Ratio:' in line:
-                            try:
-                                ratio = float(line.split(':', 1)[1].strip())
-                                consensus_accuracy_pairs.append((ratio, is_correct))
-                                break
-                            except:
-                                pass
-        
+        consensus_accuracy_pairs = [
+            (turn['voting']['consensus_ratio'], turn.get('accuracy', 0) == 1)
+            for turn in self._voted_turns(traces)
+        ]
+
         if not consensus_accuracy_pairs:
             return {"error": "No consensus data found"}
         
@@ -308,7 +223,7 @@ class EnsembleMetrics:
             "high_consensus_accuracy": round(np.mean(high_consensus), 4) if high_consensus else 0,
             "medium_consensus_accuracy": round(np.mean(medium_consensus), 4) if medium_consensus else 0,
             "low_consensus_accuracy": round(np.mean(low_consensus), 4) if low_consensus else 0,
-            "consensus_accuracy_correlation": round(np.corrcoef(consensus_values, accuracy_values)[0, 1], 4) if len(consensus_values) > 1 else 0,
+            "consensus_accuracy_correlation": round(float(np.corrcoef(consensus_values, accuracy_values)[0, 1]), 4) if len(set(consensus_values)) > 1 and len(set(accuracy_values)) > 1 else 0,
             "consensus_distribution": {
                 "high": len(high_consensus),
                 "medium": len(medium_consensus),
