@@ -170,7 +170,7 @@ What this means for conclusions:
 The saved runs and the reports in the repository root were made with earlier code. The
 runs are unchanged. The code has been fixed, so new runs will not match them.
 
-- **Failed API calls were scored as wrong answers.** In `tracked_runs/`, 9 of 14 trace
+- **Failed API calls were scored as wrong answers.** In `tracked_runs/` (on the `backup/wip-2026-11-03` branch), 9 of 14 trace
   files hold nothing but 401 or 404 errors: all Claude Sonnet runs, Claude Haiku on
   MathBench, and GPT-4o-mini on MathBench and SuperGLUE. About half of the turns in Claude
   Haiku on SuperGLUE are errors too.
