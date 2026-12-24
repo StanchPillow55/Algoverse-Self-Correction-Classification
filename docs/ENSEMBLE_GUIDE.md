@@ -4,16 +4,21 @@ This guide provides comprehensive instructions for using the ensemble voting imp
 
 ## Overview
 
-The ensemble system extends the core self-correction framework by using multiple models to solve each problem and combining their responses through sophisticated voting mechanisms. This approach typically improves accuracy and robustness compared to single-model approaches.
+> Each model's response is reduced to its final answer, and the vote is on those
+> answers. Before this was fixed, the vote compared whole responses, which are
+> almost never identical, so ensemble results recorded earlier do not measure
+> voting. Voting is tested with mocked model replies only.
+
+The ensemble system extends the core self-correction framework by using multiple models to solve each problem and combining their responses through sophisticated voting mechanisms. Whether that beats the best single model has to be measured; `src.ensemble.metrics` reports both.
 
 ## Key Features
 
 - **Multiple Voting Strategies**: Majority voting, confidence-weighted voting, consensus detection, and adaptive voting
 - **Heterogeneous Ensembles**: Mix models from different providers (OpenAI, Anthropic, etc.) in single ensemble
 - **Multi-Provider Support**: Full support for cross-provider ensembles with independent API management
-- **Cost Optimization**: Track and optimize costs across ensemble models and providers
+- **Cost limits**: Stop asking more models at an estimated cost per question, or once the majority is decided
 - **Comprehensive Analysis**: Detailed metrics on ensemble performance, disagreement patterns, and consensus strength
-- **Dynamic Sizing**: Adjust ensemble size based on problem difficulty and cost constraints
+- **Dynamic Sizing**: Stop early when enough models agree with enough confidence
 
 ## Quick Start
 
@@ -128,7 +133,7 @@ Control ensemble behavior with environment variables:
 
 ```bash
 # Ensemble configuration
-export ENSEMBLE_SIZE=5                    # Override config ensemble size
+export ENSEMBLE_SIZE=2                    # Use only the first 2 configured models
 export ENSEMBLE_VOTING_STRATEGY=adaptive # Override voting strategy
 
 # Cost control
@@ -178,15 +183,16 @@ python -m src.ensemble.metrics \
    - Confidence distribution analysis
 
 5. **Cost Analysis**
-   - Total cost per question
-   - Cost efficiency compared to single models
-   - Cost vs accuracy trade-offs
+   - Estimated total cost, and how often a run stopped early
 
 ## Advanced Usage
 
 ### Dynamic Ensemble Sizing
 
-Configure ensembles that adapt size based on problem characteristics:
+Models are asked in the configured order. After `min_size` answers, the rest are
+skipped if the share of votes for the leading answer and the average confidence
+behind it reach the two thresholds. The OpenAI caller reports a fixed confidence
+of 0.6, so a higher `confidence_threshold` never stops an OpenAI ensemble early.
 
 ```json
 {
@@ -194,10 +200,9 @@ Configure ensembles that adapt size based on problem characteristics:
     "enabled": true,
     "min_size": 3,
     "max_size": 7,
-    "sizing_strategy": "confidence_based",
     "early_stopping": {
       "consensus_threshold": 0.8,
-      "confidence_threshold": 0.9
+      "confidence_threshold": 0.6
     }
   }
 }
@@ -216,7 +221,7 @@ The system now supports **true heterogeneous ensembles** where each model can us
     {"provider": "openai", "model": "gpt-4o-mini"},
     {"provider": "anthropic", "model": "claude-3-haiku-20240307"},
     {"provider": "openai", "model": "gpt-4o"},
-    {"provider": "anthropic", "model": "claude-3-5-sonnet-20241210"},
+    {"provider": "anthropic", "model": "claude-3-5-sonnet-20241022"},
     {"provider": "openai", "model": "gpt-3.5-turbo"}
   ],
   "voting_strategy": "adaptive"
@@ -244,22 +249,26 @@ python run_ensemble_experiments.py \
 
 ### Cost Optimization
 
-Control costs with various strategies:
-
 ```json
 {
   "cost_optimization": {
     "enabled": true,
-    "strategy": "adaptive",
     "max_cost_per_question": 0.15,
-    "early_stopping": true,
-    "model_pricing_tiers": {
-      "cheap": ["gpt-3.5-turbo", "claude-3-haiku"],
-      "expensive": ["gpt-4o", "claude-3-opus"]
-    }
+    "early_stopping": true
   }
 }
 ```
+
+- `max_cost_per_question`: no further model is asked if its estimated cost would
+  pass this limit. At least one model always answers. The limit applies to each
+  turn. Costs are estimates (about 4 characters per token, 700 output tokens,
+  prices from `src/scaling/model_registry.py`); a model without a price there is
+  not limited.
+- `early_stopping`: with `majority_with_confidence`, stop when the remaining
+  models can no longer change the winner.
+
+`temperature` and `max_tokens` under `experiment_settings` are not read. Set
+`OPENAI_TEMPERATURE` and `OPENAI_MAX_TOKENS` instead.
 
 ## Best Practices
 
@@ -312,16 +321,6 @@ Control costs with various strategies:
    - Check if individual models are already near optimal
    - Consider different voting strategies
 
-### Debug Mode
-
-Enable detailed logging for debugging:
-
-```bash
-export ENSEMBLE_DEBUG=1
-export OPENAI_DEBUG=1
-python run_ensemble_experiments.py --config your_config.json
-```
-
 ## Integration with Main System
 
 The ensemble implementation is designed to be a drop-in replacement for single-model experiments:
@@ -335,7 +334,7 @@ results = run_dataset(
     dataset_csv="gsm8k",
     provider="openai", 
     model="gpt-4o-mini",
-    config=ensemble_config  # Enables ensemble mode
+    config=ensemble_config
 )
 ```
 
@@ -348,31 +347,6 @@ Compare different ensemble strategies:
 ```bash
 # Run batch experiments with different voting strategies
 python run_ensemble_experiments.py --batch --dataset gsm8k
-
-# Analyze results across configurations  
-python scripts/compare_ensemble_results.py outputs/batch_*/
-```
-
-### Scaling Studies
-
-Investigate ensemble size vs performance:
-
-```python
-# Create configurations with different ensemble sizes
-for size in [3, 5, 7, 9]:
-    config = create_scaling_config(size)
-    run_ensemble_experiment(config, dataset)
-```
-
-### Cost-Benefit Analysis
-
-Analyze cost vs accuracy trade-offs:
-
-```python
-from src.ensemble.metrics import EnsembleMetrics
-
-analyzer = EnsembleMetrics()
-cost_analysis = analyzer.analyze_cost_efficiency(traces_file)
 ```
 
 ## Contributing
@@ -385,16 +359,3 @@ To extend the ensemble system:
 4. **Provider Support**: Extend multi-provider capabilities
 
 See the main README for contribution guidelines.
-
-## Citation
-
-If you use the ensemble system in research, please cite:
-
-```bibtex
-@software{algoverse_ensemble_2024,
-  title={Ensemble Self-Correction for Large Language Models},
-  author={Your Name},
-  year={2024},
-  url={https://github.com/yourusername/algoverse-self-correction-classification}
-}
-```

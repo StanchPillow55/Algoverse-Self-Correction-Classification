@@ -1,5 +1,9 @@
 # Error + Confidence Classifier Architecture
 
+> Historical. This classifier was removed in commit `9fd8cd347` and replaced by
+> the teacher/learner loop described in [TEACHER_LEARNER.md](TEACHER_LEARNER.md).
+> Its code is only in the git history.
+
 ## Overview
 
 The Error + Confidence Classifier is a multi-head neural network designed to predict:

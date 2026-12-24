@@ -6,6 +6,19 @@ This guide provides comprehensive documentation for running ToolQA experiments i
 
 ToolQA experiments are tool-augmented question answering tasks that test model capabilities across multiple domains including finance (coffee prices), citations (DBLP), location services (Yelp), travel (flights), accommodations (Airbnb), and scheduling (agenda). The enhanced runner addresses the previous 0.0% accuracy issue through improved answer extraction and flexible evaluation.
 
+## ⚠️ **Limits**
+
+- `data/toolqa/coffee.csv` is generated data, not the ToolQA price history. Its
+  values do not agree with the reference answers (for example, the reference
+  range for 2000-01-03 to 2020-10-07 is 306.2 USD; this file gives 1045.57).
+  Coffee questions cannot be scored fairly until the real file is used.
+- Results recorded before the extractor was fixed are too high where it applied:
+  for coffee "range" and "average" questions it picked the reading closest to
+  the reference answer.
+- The prompt still gets a format hint (number, unit) derived from the reference.
+- Substring and word-overlap matching can accept a wrong answer. Check samples
+  by hand before reporting accuracy.
+
 ## 🚀 **Quick Start**
 
 ### **Basic Usage**
@@ -181,11 +194,11 @@ python run_toolqa_experiments.py \
 }
 ```
 
-## 📈 **Evaluation Improvements**
+## 📈 **How answers are evaluated**
 
 ### **Enhanced Answer Extraction**
 
-The runner addresses the 0.0% accuracy issue through:
+The runner extracts answers with:
 
 1. **Refusal Pattern Detection**: Identifies when models say "I don't have access" or similar
 2. **"FINAL ANSWER:" Format**: Prioritizes explicit final answer formatting  
@@ -198,24 +211,6 @@ The runner addresses the 0.0% accuracy issue through:
 - **Fuzzy Text Matching**: Handles variations in venue names, locations
 - **Substring Matching**: Matches partial answers when appropriate
 - **Equivalency Classes**: Recognizes "yes/true/1" as equivalent
-
-### **Example Improvements**
-
-```
-❌ Old System:
-Expected: "306.2 USD"
-Extracted: "I don't have access to real-time coffee price data..."
-Result: ❌ Incorrect (0.0% accuracy)
-
-✅ New System:  
-Expected: "306.2 USD"
-Extracted: "N/A" (refusal detected and handled)
-Result: ❌ Incorrect but properly categorized
-
-Expected: "IGARSS"  
-Extracted: "IGARSS"
-Result: ✅ Correct (proper tool integration)
-```
 
 ## 🎯 **Best Practices**
 
