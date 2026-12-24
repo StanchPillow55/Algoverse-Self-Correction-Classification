@@ -109,16 +109,15 @@ class ScalingDatasetManager:
         if dataset_name not in self.datasets:
             raise ValueError(f"Unknown dataset: {dataset_name}")
         
-        if load_dataset is None:
-            logger.error("datasets library not installed. Install with: pip install datasets")
-            return False
-        
-        dataset_config = self.datasets[dataset_name]
         dataset_path = self.data_dir / f"{dataset_name}.json"
         
         if dataset_path.exists() and not force:
             logger.info(f"Dataset {dataset_name} already exists")
             return True
+
+        if load_dataset is None and dataset_name != "mathbench":
+            logger.error("datasets library not installed. Install with: pip install datasets")
+            return False
         
         try:
             logger.info(f"Downloading {dataset_name} from Hugging Face...")

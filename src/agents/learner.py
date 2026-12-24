@@ -2,6 +2,9 @@ import os, re, json
 from typing import Tuple, List, Dict, Any
 from pathlib import Path
 
+from src.agents.demo import demo_answer
+from src.rts.instructions import instruction_text
+
 def _first_number(s: str):
     m = re.search(r'[-+]?\d+(?:\.\d+)?', s or "")
     return m.group(0) if m else None
@@ -69,21 +72,11 @@ class LearnerBot:
                experiment_id: str = "unknown", dataset_name: str = "unknown", 
                sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
         if os.getenv("DEMO_MODE", "0") == "1" or self.provider == "demo":
-            try:
-                # Try to isolate the actual question portion if present
-                q_text = q
-                if "Question:\n" in q:
-                    q_text = q.split("Question:\n",1)[1]
-                if "Output format:" in q_text:
-                    q_text = q_text.split("Output format:",1)[0]
-                # Basic arithmetic eval for demo over the question only
-                expr = "".join(c for c in q_text if c in "0123456789+-*/. ")
-                val = eval(expr)
-                demo_answer = str(int(val)) if float(val).is_integer() else f"{val:.2f}"
-                demo_full_response = f"Let me solve this step by step.\n\nCalculating: {expr}\nResult: {demo_answer}\n\nTherefore, the answer is {demo_answer}."
-                return demo_answer, 0.95, demo_full_response
-            except:
-                return "0", 0.3, "I cannot solve this problem. The answer is 0."
+            return demo_answer(q)
+
+        # Send the coaching text itself; the model cannot know what a template id means.
+        if template:
+            template = instruction_text(template)
 
         if self.provider == "openai":
             return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number)
@@ -405,7 +398,7 @@ class LearnerBot:
             
             # Prepare prompt
             if template:
-                user_prompt = template.format(question=q)
+                user_prompt = f"Question: {q}\n[Instruction]: {template}\nAnswer:"
             else:
                 user_prompt = f"Question: {q}\nAnswer:"
             

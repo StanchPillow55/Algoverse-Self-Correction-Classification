@@ -42,7 +42,13 @@ class MultiTurnErrorHandler:
         
         # Initialize checkpoint manager
         checkpoint_file = self.output_dir / f"{experiment_id}_checkpoint.jsonl"
-        self.checkpoint_manager = CheckpointManager(str(checkpoint_file))
+        checkpoint_config = (config or {}).get('checkpoint', {})
+        self.checkpoint_manager = CheckpointManager(
+            str(checkpoint_file),
+            checkpoint_every=checkpoint_config.get('checkpoint_every') or 10,
+        )
+        if not checkpoint_config.get('resume', True):
+            self.checkpoint_manager.archive()
         
         # Initialize API error handler
         error_config = config.get('error_handling', {}) if config else {}
@@ -183,11 +189,13 @@ class MultiTurnErrorHandler:
                 "reference": sample_data.get("reference", ""),
                 "final_accuracy": sample_data.get("final_accuracy", 0),
                 "turns_count": len(sample_data.get("turns", [])),
+                "turns": sample_data.get("turns", []),
                 "processing_time": time.time() - self.sample_start_time if self.sample_start_time else None
             }
             
             # Save to checkpoint
             self.checkpoint_manager.append_result_atomic(result_record)
+            self.api_error_handler.consecutive_failures = 0
             
             # Periodic checkpoint state saving
             if self.checkpoint_manager.should_checkpoint_state():
@@ -271,7 +279,7 @@ class MultiTurnErrorHandler:
             self.checkpoint_manager.save_resume_state(final_experiment_metadata)
             
             # Generate health and error reports
-            results = {"traces": traces, "summary": {"final_accuracy_mean": final_accuracy}}
+            results = {"traces": traces, "summary": {"items": total_samples, "final_accuracy_mean": final_accuracy}}
             
             # Export health report
             health_report_file = self.health_monitor.export_health_report(self.output_dir)
@@ -282,7 +290,7 @@ class MultiTurnErrorHandler:
                 error_report_file = self.output_dir / "api_error_report.json"
                 with open(error_report_file, 'w') as f:
                     import json
-                    json.dump(self.api_error_handler.export_error_report(), f, indent=2)
+                    json.dump(self.api_error_handler.export_error_report(), f, indent=2, default=str)
                 print(f"📄 API error report saved: {error_report_file}")
                 
                 # Print recovery recommendations
@@ -312,6 +320,12 @@ class MultiTurnErrorHandler:
         """Get set of completed question IDs."""
         return self.checkpoint_manager.completed_qids
     
+    def get_completed_trace(self, sample_id: str) -> Optional[Dict[str, Any]]:
+        """Return the full trace of a sample finished in an earlier run, if it was saved."""
+        if not self.checkpoint_manager.is_completed(sample_id):
+            return None
+        return self.checkpoint_manager.load_completed_trace(sample_id)
+
     def is_experiment_terminated(self) -> Tuple[bool, Optional[str]]:
         """Check if experiment was terminated due to errors."""
         return self.api_error_handler.experiment_terminated, self.api_error_handler.termination_reason

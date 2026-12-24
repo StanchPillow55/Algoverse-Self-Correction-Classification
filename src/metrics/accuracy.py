@@ -386,3 +386,89 @@ def humaneval_pass_at_k(passes: List[bool], k: int) -> float:
     k = min(k, n)
     return float(any(passes[:k]))
 
+
+
+# --- One place for "what kind of answer does this dataset expect" -----------
+
+def dataset_kind(dataset: str, topic: str = "") -> str:
+    """Classify a dataset name or path as superglue, mathbench, toolqa or numeric."""
+    for text in (str(topic or "").lower(), str(dataset or "").lower()):
+        if "superglue" in text or "boolq" in text:
+            return "superglue"
+        if "mathbench" in text:
+            return "mathbench"
+        if "toolqa" in text:
+            return "toolqa"
+    return "numeric"
+
+
+_FINAL_ANSWER_RE = re.compile(r"final\s+answer\**\s*(?:is)?\s*:?\s*\**\s*([^\n]+)", re.IGNORECASE)
+
+
+def _explicit_final_answer(text: str) -> str | None:
+    matches = _FINAL_ANSWER_RE.findall(text or "")
+    if not matches:
+        return None
+    return matches[-1].strip().strip("*").strip().rstrip(".").strip() or None
+
+
+def extract_answer(text: str, kind: str) -> str | None:
+    """Pull the final answer out of a full model response."""
+    if kind == "superglue":
+        # Some tasks (COPA) want the text of a choice, not Yes/No.
+        explicit = _explicit_final_answer(text)
+        if explicit:
+            yes_no = re.match(r"(yes|no|maybe)\b", explicit, re.IGNORECASE)
+            return yes_no.group(1).capitalize() if yes_no else explicit
+        return extract_boolean_answer(text)
+    if kind == "mathbench":
+        return extract_mathbench_answer(text)
+    if kind == "toolqa":
+        return extract_toolqa_answer(text)
+    return extract_final_answer(text)
+
+
+def _plain_text(value: str) -> str:
+    value = str(value).strip().lower()
+    value = re.sub(r"\\boxed\{(.*)\}", r"\1", value)
+    value = value.replace("$", "").replace("**", "").replace("−", "-")
+    return re.sub(r"\s+", " ", value).strip().rstrip(".").strip()
+
+
+def _as_number(value: str) -> float | None:
+    cleaned = re.sub(r"\b(usd|dollars?)\b", "", value).replace(",", "").replace("%", "").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def score_answer(answer: str, reference: str, kind: str = "numeric") -> int:
+    """Return 1 if the extracted answer matches the reference, otherwise 0.
+
+    GSM8K-style data compares the final number. The other datasets have answers
+    that are not numbers ("Yes", "x = 2 or x = 3", "8:00 PM"), which the numeric
+    comparison can never match, or matches on the last number alone.
+    """
+    if kind == "numeric":
+        return gsm8k_em(answer, reference)
+    if answer is None or reference is None:
+        return 0
+    given, expected = _plain_text(answer), _plain_text(reference)
+    if not given or not expected:
+        return 0
+    if kind == "mathbench":
+        given, expected = given.replace(" ", ""), expected.replace(" ", "")
+        # "x = 4" and "4" are the same answer when there is one solution.
+        single = re.compile(r"[a-z]=([^=]+)")
+        given, expected = (
+            (m.group(1) if (m := single.fullmatch(v)) and "or" not in v else v) for v in (given, expected)
+        )
+    if given == expected:
+        return 1
+    a, b = _as_number(given), _as_number(expected)
+    if a is None or b is None:
+        return 0
+    # ToolQA references are rounded; same tolerance as run_toolqa_experiments.py.
+    tolerance = max(0.01, abs(b) * 0.001) if kind == "toolqa" else 1e-9
+    return int(abs(a - b) <= tolerance)

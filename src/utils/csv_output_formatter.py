@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 import logging
 
+from src.utils.trace_loading import load_traces
+
 logger = logging.getLogger(__name__)
 
 class CSVOutputFormatter:
@@ -255,31 +257,7 @@ class CSVOutputFormatter:
         return str(output_file)
     
     def _load_traces(self, traces_path: Path) -> List[Dict[str, Any]]:
-        """Load traces from JSON or JSONL file."""
-        traces = []
-        
-        try:
-            with open(traces_path, 'r') as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    traces = data
-                elif isinstance(data, dict) and 'traces' in data:
-                    traces = data['traces']
-                elif isinstance(data, dict) and 'summary' in data:
-                    traces = data.get('traces', [])
-        except json.JSONDecodeError:
-            # Try JSONL
-            if traces_path.suffix == '.jsonl':
-                with open(traces_path, 'r') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line:
-                            try:
-                                traces.append(json.loads(line))
-                            except json.JSONDecodeError:
-                                continue
-        
-        return traces
+        return load_traces(traces_path)
     
     def _classify_question_type(self, trace: Dict[str, Any]) -> str:
         """Classify the type of question based on content."""

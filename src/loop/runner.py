@@ -1,11 +1,10 @@
 from src.utils.dataset_loader import read_csv_flexible
-import csv, json, os
+import json, os, re
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Callable, Dict, List
 from src.utils.trace_logger import TraceLogger
-from src.utils.checkpoint import CheckpointManager, create_stable_run_id, hash_config
-from src.utils.multi_turn_error_handler import create_multi_turn_error_handler, MultiTurnErrorHandler
-from src.metrics.accuracy import gsm8k_em, humaneval_pass_at_k
+from src.utils.multi_turn_error_handler import create_multi_turn_error_handler
+from src.metrics.accuracy import dataset_kind, extract_answer, humaneval_pass_at_k, score_answer
 from src.utils.tracing import RunWriter, RunMeta, sha256_text
 from src.utils.ci_bootstrap import mean_ci95
 from src.utils.harness_parity import harness_versions
@@ -17,7 +16,7 @@ from src.rts.policy import select_template
 from src.evaluator_feedback import coaching_from_bias
 
 # HumanEval support
-from src.data.humaneval_loader import load_humaneval_dataset, create_demo_humaneval_data
+from src.data.humaneval_loader import load_humaneval_dataset
 from src.eval.humaneval_scorer import score_humaneval_candidate
 from src.data.gsm8k_loader import load_gsm8k_dataset
 
@@ -29,32 +28,19 @@ from src.utils.csv_output_formatter import CSVOutputFormatter
 from src.eval.reasoning_extractor import ReasoningExtractor
 from src.eval.csv_formatter import ReasoningCSVFormatter
 
-mismatch_log = 'outputs/mismatches.log'
 
-def accuracy(answer: str, reference: str) -> int:
-    # numeric exact or string exact
-    try:
-        if "." in answer or "." in reference:
-            return int(abs(float(answer) - float(reference)) < 1e-9)
-        return int(int(float(answer)) == int(float(reference)))
-    except Exception:
-        ans = (answer or "").strip()
-    ref = (reference or "").strip()
-    ok = int(ans == ref)
-    if not ok:
-        with open(mismatch_log, 'a', encoding='utf-8') as f:
-            f.write(f'MISMATCH | Parsed Answer: "{ans}" | Expected Reference: "{ref}"\n')
-    return ok
+class ModelCallError(RuntimeError):
+    """The learner could not get a response from the model."""
 
 
-def humaneval_accuracy(task: Dict[str, Any], answer: str) -> int:
-    """Score HumanEval task using code execution"""
-    try:
-        score_result = score_humaneval_candidate(task, answer)
-        return int(score_result['passed'])
-    except Exception as e:
-        print(f"Error scoring HumanEval task {task.get('qid', 'unknown')}: {e}")
-        return 0
+def _check_response(answer, response_text):
+    """Raise if the learner returned an error marker instead of an answer.
+
+    Learners report a failed call as "ERROR_<type>". Scoring that would record
+    an outage as a wrong answer and mark the sample as done.
+    """
+    if isinstance(answer, str) and answer.startswith("ERROR_"):
+        raise ModelCallError(f"{answer}: {response_text}"[:1000])
 
 
 QNA_MAP = {"qid": ["qid","id"], "question": ["question","prompt"], "reference": ["ground_truth","answer"]}
@@ -64,59 +50,74 @@ def _auto_map_row(row: dict) -> tuple[str, str, str]:
     return pick(QNA_MAP["qid"]), pick(QNA_MAP["question"]), pick(QNA_MAP["reference"])
 
 
+def _subset_size(subset: str | None) -> int | None:
+    """Turn "subset_100" into 100; None or "full" means everything."""
+    if not subset or subset == "full":
+        return None
+    match = re.fullmatch(r"subset_(\d+)", subset)
+    if not match:
+        raise ValueError(f"Unknown subset {subset!r}; use subset_<number> or full")
+    return int(match.group(1))
+
+
 def _load_dataset(dataset_csv: str, subset: str = None) -> List[Dict[str, Any]]:
-    """Load dataset with deterministic subset support for reproducible experiments."""
-    # Check for custom file paths first (before keyword matching)
-    if Path(dataset_csv).exists() and (dataset_csv.endswith('.json') or dataset_csv.endswith('.jsonl')):
-        # Custom GSM8K file path
-        print(f"📁 Loading custom dataset file: {dataset_csv}")
-        return load_gsm8k_dataset(dataset_csv)
-    # Check if this is a HumanEval dataset request
-    elif dataset_csv == "humaneval" or "humaneval" in dataset_csv.lower():
-        try:
-            if subset:
-                data = load_humaneval_dataset(subset=subset)
-            else:
-                data = load_humaneval_dataset()
-            return data
-        except Exception as e:
-            print(f"Failed to load HumanEval dataset: {e}")
-            print("Using demo HumanEval data...")
-            demo_data = create_demo_humaneval_data()
-            if subset == "subset_20":
-                return demo_data[:20] if len(demo_data) > 20 else demo_data
-            elif subset == "subset_100":
-                return demo_data[:100] if len(demo_data) > 100 else demo_data
-            return demo_data
-    elif dataset_csv == "gsm8k" or "gsm8k" in dataset_csv.lower():
-        # NEW: Support for deterministic GSM8K subsets for reproducible experiments
-        if subset and subset.startswith("subset_"):
-            try:
-                subset_size = subset.split("_")[1]
-                # Try deterministic subset first
-                from src.data.scaling_datasets import ScalingDatasetManager
-                dm = ScalingDatasetManager()
-                deterministic_file = Path(f"data/scaling/gsm8k_deterministic_{subset_size}.json")
-                
-                if deterministic_file.exists():
-                    print(f"📊 Loading deterministic GSM8K subset: {subset_size} samples (ensures reproducibility)")
-                    import json
-                    with open(deterministic_file, 'r') as f:
-                        data = json.load(f)
-                    return data.get("samples", [])
-                else:
-                    print(f"⚠️ Deterministic subset not found, using seeded sampling for GSM8K {subset}")
-                    # Fallback to seeded sampling with consistent seed
-                    return dm.load_dataset('gsm8k', sample_size=int(subset_size), seed=42)
-            except Exception as e:
-                print(f"Failed to load GSM8K subset {subset}: {e}")
-        
-        # Default GSM8K loading
-        return load_gsm8k_dataset()
+    """Load a dataset by file path or by name (humaneval, gsm8k, superglue, mathbench, toolqa).
+
+    A path to an existing file always loads that file, whatever its name. A
+    subset is the first N rows, so that runs are repeatable. Problems raise:
+    falling back to other data could start a much larger paid run than asked.
+    """
+    size = _subset_size(subset)
+    path = Path(dataset_csv)
+    name = dataset_csv.lower()
+    if path.is_file():
+        if path.suffix in (".json", ".jsonl"):
+            rows = load_gsm8k_dataset(str(path))
+        else:
+            rows = read_csv_flexible(dataset_csv).to_dict(orient="records")
+    elif name.startswith(("http://", "https://")):
+        rows = read_csv_flexible(dataset_csv).to_dict(orient="records")
+    elif name == "humaneval":
+        rows = load_humaneval_dataset()
+    elif name in ("gsm8k", "superglue", "mathbench", "toolqa"):
+        fixed = Path(f"data/scaling/{name}_deterministic_{size}.json")
+        full = Path(f"data/scaling/{name}.json")
+        if size and fixed.is_file():
+            rows = load_gsm8k_dataset(str(fixed))
+        elif name == "gsm8k" and not size:
+            rows = load_gsm8k_dataset()
+        elif full.is_file():
+            rows = load_gsm8k_dataset(str(full))
+        else:
+            raise FileNotFoundError(
+                f"No local data for {name!r} (looked for {fixed if size else full}). "
+                "See 'Datasets' in README.md for how to download it."
+            )
     else:
-        # Traditional CSV loading
-        df = read_csv_flexible(dataset_csv)
-        return df.to_dict(orient="records")
+        raise FileNotFoundError(f"Dataset not found: {dataset_csv}")
+    if not rows:
+        raise ValueError(f"Dataset {dataset_csv} is empty")
+    if size and len(rows) < size:
+        print(f"⚠️ {dataset_csv} has only {len(rows)} rows, fewer than the {size} asked for")
+    return rows[:size] if size else rows
+
+
+def _add_votes(turn, learner, task, reference, kind):
+    """Store and score what each ensemble member answered this turn."""
+    votes = getattr(learner, "last_votes", None)
+    if not votes:
+        return
+    scored = []
+    for vote in votes:
+        if vote["answer"] is None:
+            correct = None
+        elif task is not None:
+            correct = int(bool(score_humaneval_candidate(task, vote["answer"]).get("passed")))
+        else:
+            correct = score_answer(vote["answer"], reference, kind)
+        scored.append({**vote, "accuracy": correct})
+    turn["votes"] = scored
+    turn["voting"] = learner.last_voting
 
 
 def run_dataset(
@@ -129,8 +130,15 @@ def run_dataset(
     subset: str = None,
     config: Dict[str, Any] = None,
     experiment_id: str = "unknown",
-    dataset_name: str = "unknown"
+    dataset_name: str = "unknown",
+    learner_factory: Callable[[Any], Any] = None,
+    learner_type: str = "standard",
 ) -> Dict[str, Any]:
+    """Run every question through the learner/teacher loop and write the traces.
+
+    learner_factory receives the API error handler and returns the learner; the
+    ensemble runner uses it. The default is a single-model LearnerBot.
+    """
     # Ensure output directory exists
     output_dir = Path(traces_out).parent
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -140,18 +148,23 @@ def run_dataset(
         output_dir=output_dir,
         experiment_id=experiment_id,
         config=config,
-        learner_type="standard"  # This is for single-model, not ensemble
+        learner_type=learner_type
     )
     
     # Initialize experiment and check if it should proceed
     if not multi_turn_handler.initialize_experiment(dataset_name, provider, model or "unknown"):
-        return {"error": "experiment_initialization_failed"}
+        return {"error": "experiment_initialization_failed", "summary": {}}
     
     # Handle legacy checkpoint configuration
     checkpoint_config = config.get('checkpoint', {}) if config else {}
     shard_config = checkpoint_config.get('shard')
     
-    learner = LearnerBot(provider=provider, model=model)
+    if learner_factory:
+        learner = learner_factory(multi_turn_handler.api_error_handler)
+    else:
+        learner = LearnerBot(provider=provider, model=model)
+    # An ensemble returns the voted answer; its text holds every model's response.
+    returns_final_answer = getattr(learner, "returns_final_answer", False)
     traces: List[Dict[str, Any]] = []
     
     # Initialize reasoning extractor and CSV formatter for full reasoning traces
@@ -160,9 +173,6 @@ def run_dataset(
 
     # Load dataset - supports both CSV and HumanEval formats
     rows = _load_dataset(dataset_csv, subset)
-    
-    # Get completed QIDs from unified error handler (legacy checkpoint support)
-    completed_qids = multi_turn_handler.get_completed_qids()
     
     # Apply shard filtering if specified
     if shard_config:
@@ -196,8 +206,6 @@ def run_dataset(
         max_turns = 1
 
     # Track progress for checkpointing
-    skipped_count = 0
-    processed_count = 0
     error_count = 0
     
     for idx, row in enumerate(rows):
@@ -218,10 +226,13 @@ def run_dataset(
             qid = qid_m or f"q{idx+1}"
             task = None
             is_humaneval = False
+            kind = dataset_kind(dataset_csv, row.get("topic", ""))
         
         # Check if sample should be processed using unified handler
         if not multi_turn_handler.start_sample_processing(qid, q):
-            skipped_count += 1
+            finished = multi_turn_handler.get_completed_trace(qid)
+            if finished:
+                traces.append(finished)
             continue
         
         # Start trace for this example  
@@ -252,7 +263,8 @@ def run_dataset(
             raw_answer, self_conf, full_response_0 = learner.answer(prompt, history, template=None, 
                                                             experiment_id=experiment_id, dataset_name=dataset_name, 
                                                             sample_id=sample_id, turn_number=0)
-            
+            _check_response(raw_answer, full_response_0)
+
             # Save full reasoning trace to file
             dataset_type = "code" if is_humaneval else "math"
             reasoning_trace_file = reasoning_extractor.save_reasoning_trace(
@@ -266,48 +278,11 @@ def run_dataset(
                     full_response_0, task.get('entry_point', '')
                 )
             else:
-                # Detect dataset type for appropriate answer extraction
-                is_boolean_dataset = (
-                    'boolq' in dataset_csv.lower() or 
-                    'superglue' in dataset_csv.lower() or
-                    any(col.lower() in ['boolq', 'superglue'] for col in (row.keys() if isinstance(row, dict) else []))
-                )
-                
-                is_mathbench_dataset = (
-                    'mathbench' in dataset_csv.lower() or
-                    any(col.lower() in ['mathbench'] for col in (row.keys() if isinstance(row, dict) else []))
-                )
-                
-                is_toolqa_dataset = (
-                    'toolqa' in dataset_csv.lower() or
-                    any(col.lower() in ['toolqa'] for col in (row.keys() if isinstance(row, dict) else []))
-                )
-                
-                if is_boolean_dataset:
-                    # Use boolean extraction for Yes/No questions
-                    from ..metrics.accuracy import extract_boolean_answer
-                    extracted_answer = extract_boolean_answer(full_response_0)
-                    # Still use reasoning extractor for summary
-                    _, reasoning_summary = reasoning_extractor.extract_math_answer(full_response_0)
-                elif is_mathbench_dataset:
-                    # Use enhanced math extraction for MathBench problems
-                    from ..metrics.accuracy import extract_mathbench_answer
-                    extracted_answer = extract_mathbench_answer(full_response_0)
-                    # Still use reasoning extractor for summary
-                    _, reasoning_summary = reasoning_extractor.extract_math_answer(full_response_0)
-                elif is_toolqa_dataset:
-                    # Use ToolQA-specific extraction for tool-augmented questions
-                    from ..metrics.accuracy import extract_toolqa_answer
-                    extracted_answer = extract_toolqa_answer(full_response_0)
-                    # Still use reasoning extractor for summary
-                    _, reasoning_summary = reasoning_extractor.extract_math_answer(full_response_0)
-                else:
-                    # Use GSM8K extraction for standard math problems
-                    from ..metrics.accuracy import extract_final_answer
-                    extracted_answer = extract_final_answer(full_response_0)
-                    # Still use reasoning extractor for summary
-                    _, reasoning_summary = reasoning_extractor.extract_math_answer(full_response_0)
-            
+                extracted_answer = extract_answer(full_response_0, kind)
+                _, reasoning_summary = reasoning_extractor.extract_math_answer(full_response_0)
+            if returns_final_answer:
+                extracted_answer = raw_answer
+
             # Use extracted answer for evaluation, fallback to raw if extraction fails
             a0 = extracted_answer if extracted_answer is not None else raw_answer
             
@@ -332,7 +307,7 @@ def run_dataset(
                     passes.append(bool(sr.get('passed', False)))
                 acc0 = int(humaneval_pass_at_k(passes, max(1, k_try)) > 0)
             else:
-                acc0 = gsm8k_em(a0, ref)
+                acc0 = score_answer(a0, ref, kind)
                 execution_details = {}
             
             # Only run bias detection and confidence if enabled
@@ -366,6 +341,8 @@ def run_dataset(
                 "execution_details": execution_details if is_humaneval else {}
             }]
             
+            _add_votes(turns[-1], learner, task, ref, None if is_humaneval else kind)
+
             # Log first turn
             coaching_feedback = coaching_from_bias(bias)
             logger.on_turn(ex, turn_index=0, prompt=prompt, response_text=full_response_0, 
@@ -400,7 +377,8 @@ def run_dataset(
                     raw_answer_1, self_conf, full_response_1 = learner.answer(prompt, history + turns, template=template, 
                                                                    experiment_id=experiment_id, dataset_name=dataset_name, 
                                                                    sample_id=sample_id, turn_number=t)
-                    
+                    _check_response(raw_answer_1, full_response_1)
+
                     # Save reasoning trace for this turn
                     dataset_type_turn = "code" if is_humaneval else "math"
                     reasoning_trace_file_1 = reasoning_extractor.save_reasoning_trace(
@@ -414,31 +392,10 @@ def run_dataset(
                             full_response_1, task.get('entry_point', '')
                         )
                     else:
-                        # Use same dataset detection logic as first turn
-                        if is_boolean_dataset:
-                            # Use boolean extraction for Yes/No questions
-                            from ..metrics.accuracy import extract_boolean_answer
-                            extracted_answer_1 = extract_boolean_answer(full_response_1)
-                            # Still use reasoning extractor for summary
-                            _, reasoning_summary_1 = reasoning_extractor.extract_math_answer(full_response_1)
-                        elif is_mathbench_dataset:
-                            # Use enhanced math extraction for MathBench problems
-                            from ..metrics.accuracy import extract_mathbench_answer
-                            extracted_answer_1 = extract_mathbench_answer(full_response_1)
-                            # Still use reasoning extractor for summary
-                            _, reasoning_summary_1 = reasoning_extractor.extract_math_answer(full_response_1)
-                        elif is_toolqa_dataset:
-                            # Use ToolQA-specific extraction for tool-augmented questions
-                            from ..metrics.accuracy import extract_toolqa_answer
-                            extracted_answer_1 = extract_toolqa_answer(full_response_1)
-                            # Still use reasoning extractor for summary
-                            _, reasoning_summary_1 = reasoning_extractor.extract_math_answer(full_response_1)
-                        else:
-                            # Use GSM8K extraction for standard math problems
-                            from ..metrics.accuracy import extract_final_answer
-                            extracted_answer_1 = extract_final_answer(full_response_1)
-                            # Still use reasoning extractor for summary
-                            _, reasoning_summary_1 = reasoning_extractor.extract_math_answer(full_response_1)
+                        extracted_answer_1 = extract_answer(full_response_1, kind)
+                        _, reasoning_summary_1 = reasoning_extractor.extract_math_answer(full_response_1)
+                    if returns_final_answer:
+                        extracted_answer_1 = raw_answer_1
                     a1 = extracted_answer_1 if extracted_answer_1 is not None else raw_answer_1
 
                     # Score based on task type
@@ -447,7 +404,7 @@ def run_dataset(
                         execution_details = score_result_1.get('execution_result', {})
                         acc1 = int(score_result_1.get('passed', False))
                     else:
-                        acc1 = gsm8k_em(a1, ref)
+                        acc1 = score_answer(a1, ref, kind)
                         execution_details = {}
 
                     # Only run bias detection and confidence if enabled (after the new response)
@@ -484,6 +441,8 @@ def run_dataset(
                         "accuracy": acc1,
                         "execution_details": execution_details if is_humaneval else {}
                     })
+
+                    _add_votes(turns[-1], learner, task, ref, None if is_humaneval else kind)
 
                     # Log this turn with feedback aligned to the bias used for template selection
                     coaching_feedback = coaching_from_bias(bias_for_template)
@@ -529,7 +488,6 @@ def run_dataset(
             
             multi_turn_handler.complete_sample_processing(sample_data)
             traces.append(sample_data)
-            processed_count += 1
         
         except Exception as sample_error:
             error_count += 1
@@ -549,6 +507,7 @@ def run_dataset(
 
     summary = {
         "items": len(traces),
+        "failed_items": error_count,
         "final_accuracy_mean": sum(t["final_accuracy"] for t in traces) / max(1,len(traces))
     }
     out = {"summary": summary, "traces": traces}
@@ -626,7 +585,7 @@ def run_dataset(
         # Build paper traces schema
         items = []
         for ex in traces:
-            is_he = 'topic' in ex.get('question','').lower() or (isinstance(rows[0], dict) and rows[0].get('topic')=='humaneval')
+            is_he = isinstance(rows[0], dict) and rows[0].get('topic') == 'humaneval'
             turns_schema = []
             for ti, t in enumerate(ex['turns']):
                 # Write per-turn artifacts
@@ -649,13 +608,15 @@ def run_dataset(
                     'learner_output_ref': str(ref_path),
                     'evaluator_feedback': t.get('execution_details', {}),
                     'confidence': t.get('self_conf', None),
-                    'normalized_answer': None,
+                    'normalized_answer': None if is_he else t.get('answer'),
                     'exec_result': t.get('execution_details', {}) if is_he else None,
                     'accuracy': t.get('accuracy', 0),  # Add accuracy field
                     'response_text': t.get('response_text', ''),  # Add response_text field
                 })
             items.append({
                 'id': ex['qid'],
+                'question': ex['question'],
+                'reference': ex['reference'],
                 'turns': turns_schema,
                 'final': {
                     'predicted': ex['turns'][-1].get('answer',''),
@@ -712,6 +673,7 @@ def run_dataset(
     # Finalize experiment using unified handler
     final_results = multi_turn_handler.finalize_experiment(traces)
     out.update(final_results)
+    out["summary"] = {**out.get("summary", {}), "items": len(traces), "failed_items": error_count}
     
     # Close the trace logger
     logger.close()

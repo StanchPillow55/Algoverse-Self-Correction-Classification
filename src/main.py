@@ -1,5 +1,6 @@
 import argparse, os, json
 import yaml
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from src.loop.runner import run_dataset
@@ -43,6 +44,11 @@ def determine_dataset_subsets(dataset_name):
         # Other datasets (SuperGLUE, ToolQA, MathBench, etc.)
         return ["subset_100", "subset_500"]
 
+def exit_on_error(result):
+    """Stop with a non-zero status if the run did not start."""
+    if "error" in result:
+        sys.exit(f"Run failed: {result['error']}")
+
 def main():
     # Load config defaults
     defaults = load_config_defaults()
@@ -79,8 +85,7 @@ def main():
                 with open(args.config, 'r') as f:
                     config = yaml.safe_load(f)
             except Exception as e:
-                print(f"Error loading config: {e}")
-                return
+                sys.exit(f"Error loading config: {e}")
         elif defaults['config']:
             config = defaults['config']
             
@@ -89,15 +94,14 @@ def main():
         
         # Handle overwrite flag
         if args.overwrite:
-            from pathlib import Path
             output_path = Path(args.out)
             if output_path.exists():
                 output_path.unlink()
                 print(f"🗑️ Removed existing output: {args.out}")
             
             # Also remove checkpoint files
-            checkpoint_path = output_path.with_suffix('.jsonl')
-            resume_state_path = output_path.parent / f"{output_path.stem}_resume_state.json"
+            checkpoint_path = output_path.parent / f"{output_path.stem}_checkpoint.jsonl"
+            resume_state_path = output_path.parent / f"{output_path.stem}_checkpoint_resume_state.json"
             for path in [checkpoint_path, resume_state_path]:
                 if path.exists():
                     path.unlink()
@@ -129,9 +133,10 @@ def main():
                     args.dataset, subset_out, args.max_turns, 
                     provider=args.provider, model=args.model, 
                     config=config, subset=subset, 
-                    experiment_id=f"main_run_{subset or 'full'}", 
+                    experiment_id=Path(subset_out).stem,
                     dataset_name=os.path.basename(args.dataset)
                 )
+                exit_on_error(res)
                 all_results.append({"subset": subset or "full", "results": res["summary"]})
                 print(f"✅ Completed subset {subset or 'full'}: {res['summary']}")
             
@@ -143,9 +148,12 @@ def main():
                 args.dataset, args.out, args.max_turns, 
                 provider=args.provider, model=args.model, 
                 config=config, subset=args.subset, 
-                experiment_id="main_run", 
+                # Each output file has its own checkpoint. With a shared one, a second
+                # model or dataset in the same folder skipped every "finished" question.
+                experiment_id=Path(args.out).stem,
                 dataset_name=os.path.basename(args.dataset)
             )
+            exit_on_error(res)
             print(json.dumps(res["summary"], indent=2))
     else:
         p.print_help()

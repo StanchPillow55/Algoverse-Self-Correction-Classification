@@ -42,6 +42,7 @@ class CheckpointManager:
         
         # Internal state
         self.completed_qids: Set[str] = set()
+        self._traces: Optional[Dict[str, Dict[str, Any]]] = None
         self.sample_count = 0
         self.error_count = 0
         self.last_checkpoint_time = time.time()
@@ -81,6 +82,38 @@ class CheckpointManager:
         self.completed_qids = completed_ids
         return completed_ids
     
+    def archive(self) -> None:
+        """Move an existing checkpoint aside so that the run starts fresh."""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        for path in (self.output_path, self.resume_state_path):
+            if path.exists():
+                path.rename(path.with_name(f"{path.name}.{stamp}.old"))
+
+    def load_completed_trace(self, qid: str) -> Optional[Dict[str, Any]]:
+        """Return a finished sample with its turns.
+
+        Checkpoints written before turns were stored return None: the sample is
+        still skipped, but it cannot be included in the new results.
+        """
+        if self._traces is None:
+            self._traces = {}
+            if self.output_path.exists():
+                for line in self.output_path.read_text(encoding="utf-8").splitlines():
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if record.get("status") == "success" and record.get("turns"):
+                        self._traces[str(record["qid"])] = {
+                            key: record.get(key)
+                            for key in ("qid", "question", "reference", "turns", "final_accuracy")
+                        }
+        trace = self._traces.get(str(qid))
+        if trace is None:
+            print(f"⚠️ {qid} was finished by an older version that did not save its turns; "
+                  "it is left out of the results. Use --no-resume to run it again.")
+        return trace
+
     def append_result_atomic(self, result: Dict[str, Any]) -> None:
         """
         Atomically append a single result to the checkpoint file.

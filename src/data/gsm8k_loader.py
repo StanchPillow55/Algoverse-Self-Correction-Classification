@@ -31,12 +31,14 @@ def load_gsm8k_dataset(path: str = "data/gsm8k/test_100.jsonl") -> List[Dict[str
         # JSON array format
         with p.open("r", encoding="utf-8") as f:
             data = json.load(f)
+            if isinstance(data, dict):  # {"name": ..., "samples": [...]}
+                data = data.get("samples", [])
             for item in data:
                 items.append({
                     "qid": item.get("qid", item.get("id", f"gsm8k_{len(items)}")),
                     "question": item.get("question", ""),
                     "ground_truth": item.get("ground_truth", item.get("answer", "")),
-                    "topic": "gsm8k"
+                    "topic": item.get("topic") or "gsm8k"
                 })
     else:
         # JSONL format (one JSON object per line)
