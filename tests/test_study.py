@@ -42,7 +42,8 @@ def test_estimate_covers_only_what_was_chosen(tmp_path, monkeypatch):
     cost = json.loads((tmp_path / "s" / "cost_estimate.json").read_text())
     # 1000 questions x 1500 tokens x $0.0025 per 1000 tokens
     assert cost["total_estimated_cost_usd"] == pytest.approx(3.75)
-    assert cost["worst_case_cost_usd"] == pytest.approx(11.25)
+    # Three turns that send the earlier answers again: 1 + 2 + 3 single turns
+    assert cost["worst_case_cost_usd"] == pytest.approx(22.5)
 
 
 def test_names():

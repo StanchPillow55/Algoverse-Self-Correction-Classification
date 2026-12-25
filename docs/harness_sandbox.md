@@ -5,6 +5,7 @@ This repository executes user code (HumanEval) in a sandboxed subprocess with th
 - Timeout: 10s per candidate by default
 - Isolation: Temporary working directory with a limited PYTHONPATH
 - Import restrictions: denylisted potentially unsafe modules (os, sys, subprocess, socket, requests, etc.)
+- Calls: exec, open, getattr and similar builtins are refused; eval only does arithmetic
 - Error tagging: stdout tags (FAIL_SYNTAX, FAIL_ASSERTION, FAIL_RUNTIME) to classify errors deterministically
 
 Operational notes:

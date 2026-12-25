@@ -102,6 +102,25 @@ def _load_dataset(dataset_csv: str, subset: str = None) -> List[Dict[str, Any]]:
     return rows[:size] if size else rows
 
 
+# "always": every question gets all turns, and the coaching is chosen without the answer
+# key, so the model has to notice its own mistakes and can also spoil a right answer.
+# "when_wrong": only wrong answers are retried. The retry itself tells the model that it
+# was wrong and accuracy cannot fall, so this measures correction with outside help.
+RETRY_POLICIES = ("always", "when_wrong")
+
+
+def _correction_summary(traces, retry_policy):
+    """Compare each question's first and last answer."""
+    pairs = [(t["turns"][0]["accuracy"], t["turns"][-1]["accuracy"]) for t in traces]
+    return {
+        "retry_policy": retry_policy,
+        "first_accuracy_mean": sum(first for first, _ in pairs) / max(1, len(pairs)),
+        "final_accuracy_mean": sum(last for _, last in pairs) / max(1, len(pairs)),
+        "wrong_to_right": sum(last > first for first, last in pairs),
+        "right_to_wrong": sum(last < first for first, last in pairs),
+    }
+
+
 def _add_votes(turn, learner, task, reference, kind):
     """Store and score what each ensemble member answered this turn."""
     votes = getattr(learner, "last_votes", None)
@@ -139,6 +158,10 @@ def run_dataset(
     learner_factory receives the API error handler and returns the learner; the
     ensemble runner uses it. The default is a single-model LearnerBot.
     """
+    retry_policy = ((config or {}).get("features") or {}).get("retry_policy", "always")
+    if retry_policy not in RETRY_POLICIES:
+        raise ValueError(f"Unknown retry_policy {retry_policy!r}; use one of {RETRY_POLICIES}")
+
     # Ensure output directory exists
     output_dir = Path(traces_out).parent
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -205,6 +228,18 @@ def run_dataset(
     if not enable_multi_turn:
         max_turns = 1
 
+    def asks_again(turn, accuracy):
+        """Whether another turn follows the one with this index and score."""
+        return turn + 1 < max_turns and (retry_policy == "always" or accuracy == 0)
+
+    def label_for_coaching(label, teacher_conf, question, answer, earlier, reasoning, is_code):
+        """Return the error label and confidence that may influence the next prompt."""
+        if retry_policy == "when_wrong" or not enable_error_awareness:
+            return label, teacher_conf
+        # Without the reference or the test results, which would reveal the answer key.
+        return detect_bias(question, answer, "", earlier, reasoning_text=reasoning,
+                           execution_result={}, is_code_task=is_code)
+
     # Track progress for checkpointing
     error_count = 0
     
@@ -232,6 +267,12 @@ def run_dataset(
         if not multi_turn_handler.start_sample_processing(qid, q):
             finished = multi_turn_handler.get_completed_trace(qid)
             if finished:
+                if finished.get("retry_policy") != retry_policy:
+                    raise ValueError(
+                        f"The checkpoint for {traces_out} was made with retry_policy "
+                        f"{finished.get('retry_policy') or 'when_wrong (older code)'}, not {retry_policy}. "
+                        "Use another output file, or --no-resume to start again."
+                    )
                 traces.append(finished)
             continue
         
@@ -275,7 +316,7 @@ def run_dataset(
             # Extract final answer from reasoning trace
             if is_humaneval:
                 extracted_answer, reasoning_summary = reasoning_extractor.extract_code_answer(
-                    full_response_0, task.get('entry_point', '')
+                    full_response_0, task.get('entry_point', ''), q
                 )
             else:
                 extracted_answer = extract_answer(full_response_0, kind)
@@ -300,7 +341,7 @@ def run_dataset(
                                               experiment_id=experiment_id, dataset_name=dataset_name, 
                                               sample_id=sample_id, turn_number=0)
                     extracted_sample, _ = reasoning_extractor.extract_code_answer(
-                        full_sample, task.get('entry_point', '')
+                        full_sample, task.get('entry_point', ''), q
                     )
                     sample_answer = extracted_sample if extracted_sample is not None else raw_sample
                     sr = score_humaneval_candidate(task, sample_answer)
@@ -320,9 +361,10 @@ def run_dataset(
                 )
             else:
                 bias, tconf = "None", 0.5
+            coach_bias, coach_conf = label_for_coaching(bias, tconf, q, a0, history, full_response_0, is_humaneval)
             
             if enable_confidence:
-                conf = combine_confidence(self_conf, tconf, None)
+                conf = combine_confidence(self_conf, coach_conf, None)
             else:
                 conf = 0.5
 
@@ -344,12 +386,12 @@ def run_dataset(
             _add_votes(turns[-1], learner, task, ref, None if is_humaneval else kind)
 
             # Log first turn
-            coaching_feedback = coaching_from_bias(bias)
+            coaching_feedback = coaching_from_bias(coach_bias)
             logger.on_turn(ex, turn_index=0, prompt=prompt, response_text=full_response_0, 
-                          response_is_final=(max_turns == 1 or acc0 == 1), is_correct=bool(acc0),
-                          evaluator_signal=('stop' if acc0 == 1 else 'continue'), 
+                          response_is_final=not asks_again(0, acc0), is_correct=bool(acc0),
+                          evaluator_signal=('continue' if asks_again(0, acc0) else 'stop'),
                           model_reported_confidence=self_conf, 
-                          evaluator_bias_label=bias,
+                          evaluator_bias_label=coach_bias,
                           evaluator_feedback=coaching_feedback,
                           model_name=getattr(learner, 'model', provider),
                           task_type='humaneval' if is_humaneval else 'standard',
@@ -359,10 +401,10 @@ def run_dataset(
             if enable_multi_turn:
                 acc_prev = acc0
                 t = 1
-                while t < max_turns and acc_prev == 0:
+                while asks_again(t - 1, acc_prev):
                     # Determine whether to reprompt
                     if enable_error_awareness:
-                        reprompt, template = select_template(bias, conf, bool(acc_prev), len(history), is_code_task=is_humaneval)
+                        reprompt, template = select_template(coach_bias, conf, False, len(history), is_code_task=is_humaneval)
                     else:
                         # If error awareness is disabled, use a generic retry template
                         reprompt, template = True, "try_again_concise"
@@ -371,7 +413,7 @@ def run_dataset(
                         break
 
                     # Preserve the bias used for template selection to align feedback with the chosen template
-                    bias_for_template = bias
+                    bias_for_template = coach_bias
 
                     # send template to learner - get full reasoning trace
                     raw_answer_1, self_conf, full_response_1 = learner.answer(prompt, history + turns, template=template, 
@@ -389,7 +431,7 @@ def run_dataset(
                     # Extract answer from reasoning trace
                     if is_humaneval:
                         extracted_answer_1, reasoning_summary_1 = reasoning_extractor.extract_code_answer(
-                            full_response_1, task.get('entry_point', '')
+                            full_response_1, task.get('entry_point', ''), q
                         )
                     else:
                         extracted_answer_1 = extract_answer(full_response_1, kind)
@@ -417,9 +459,10 @@ def run_dataset(
                         )
                     else:
                         bias_after, tconf = "None", 0.5
-
+                    coach_bias, coach_conf = label_for_coaching(
+                        bias_after, tconf, q, a1, history + turns, full_response_1, is_humaneval)
                     if enable_confidence:
-                        conf = combine_confidence(self_conf, tconf, None)
+                        conf = combine_confidence(self_conf, coach_conf, None)
                     else:
                         conf = 0.5
 
@@ -437,7 +480,7 @@ def run_dataset(
                         "template": template,
                         "template_selected": template,
                         "evaluator_bias_label_before": bias_for_template,
-                        "evaluator_bias_label_after": bias_after,
+                        "evaluator_bias_label_after": coach_bias,
                         "accuracy": acc1,
                         "execution_details": execution_details if is_humaneval else {}
                     })
@@ -451,25 +494,20 @@ def run_dataset(
                         turn_index=t,
                         prompt=f"Template: {template}",
                         response_text=full_response_1,
-                        response_is_final=(t == max_turns-1 or acc1 == 1),
+                        response_is_final=not asks_again(t, acc1),
                         is_correct=bool(acc1),
-                        evaluator_signal=('stop' if acc1 == 1 else 'continue'),
+                        evaluator_signal=('continue' if asks_again(t, acc1) else 'stop'),
                         model_reported_confidence=self_conf,
                         evaluator_bias_label=bias_for_template,
                         evaluator_feedback=coaching_feedback,
                         model_name=getattr(learner, 'model', provider),
                         task_type='humaneval' if is_humaneval else 'standard',
                         template_selected=template,
-                        evaluator_bias_label_after=bias_after,
+                        evaluator_bias_label_after=coach_bias,
                         execution_details=execution_details if is_humaneval else None
                     )
 
-                    # Prepare for next iteration: use the latest bias as current
-                    bias = bias_after
-
                     t += 1
-                    # simple stop: two non-improvements handled implicitly by max_turns and correctness
-                    if acc1 == 1: break
                     acc_prev = acc1
 
             # Finalize the trace for this example
@@ -483,6 +521,7 @@ def run_dataset(
                 "question": q, 
                 "reference": ref, 
                 "turns": turns,
+                "retry_policy": retry_policy,
                 "final_accuracy": turns[-1]["accuracy"]
             }
             
@@ -510,7 +549,7 @@ def run_dataset(
         "failed_items": error_count,
         "final_accuracy_mean": sum(t["final_accuracy"] for t in traces) / max(1,len(traces))
     }
-    out = {"summary": summary, "traces": traces}
+    out = {"summary": summary, "self_correction": _correction_summary(traces, retry_policy), "traces": traces}
     with open(traces_out, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
     
@@ -570,6 +609,7 @@ def run_dataset(
             'dataset': dataset_csv,
             'subset': subset,
             'max_turns': max_turns,
+            'retry_policy': retry_policy,
             'provider': provider,
             'model': model_name,
             'seeds': seeds,

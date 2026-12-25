@@ -3,7 +3,7 @@ import yaml
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
-from src.loop.runner import run_dataset
+from src.loop.runner import RETRY_POLICIES, run_dataset
 
 # Load environment variables from .env file
 load_dotenv()
@@ -67,6 +67,10 @@ def main():
     p_run.add_argument("--subset", help="Dataset subset (for HumanEval: subset_20, subset_100, full)")
     p_run.add_argument("--auto-subsets", action="store_true", help="Automatically run all appropriate subsets for the dataset")
     
+    p_run.add_argument("--retry-policy", choices=RETRY_POLICIES,
+                       help="always (default): every question gets all turns, without the answer key. "
+                            "when_wrong: retry only wrong answers, which uses the answer key")
+    
     # Resume and checkpoint options
     p_run.add_argument("--resume", action="store_true", default=True, help="Resume from existing checkpoint (default: True)")
     p_run.add_argument("--no-resume", dest="resume", action="store_false", help="Start fresh, ignore existing checkpoints")
@@ -118,6 +122,8 @@ def main():
         if config is None:
             config = {}
         config['checkpoint'] = checkpoint_config
+        if args.retry_policy:
+            config['features'] = {**(config.get('features') or {}), 'retry_policy': args.retry_policy}
         
         # Handle automatic subset execution
         if args.auto_subsets:
@@ -154,7 +160,7 @@ def main():
                 dataset_name=os.path.basename(args.dataset)
             )
             exit_on_error(res)
-            print(json.dumps(res["summary"], indent=2))
+            print(json.dumps({**res["summary"], **res["self_correction"]}, indent=2))
     else:
         p.print_help()
 

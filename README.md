@@ -2,8 +2,8 @@
 
 Code for studying how well language models correct their own wrong answers, and
 whether that changes with model size. A learner (the model) answers a question, a
-teacher labels the likely error and picks a coaching prompt, and the learner tries
-again, up to a set number of turns. Every turn is saved.
+teacher labels the likely error and picks a coaching prompt, and the learner sees its
+earlier answers and tries again, for a set number of turns. Every turn is saved.
 
 It runs on GSM8K, HumanEval, SuperGLUE, MathBench and ToolQA questions with OpenAI,
 Anthropic, Replicate, Together and Hugging Face models, alone or as a voting ensemble.
@@ -36,8 +36,8 @@ python run_ensemble_experiments.py --dataset gsm8k --subset subset_20 --demo
 ```
 
 Demo mode makes no network calls. It solves plain arithmetic, answers "0" to anything
-else, and does not really execute HumanEval code. Its accuracy (1.0 on HumanEval, 0.0 on
-GSM8K) only shows that the pipeline runs.
+else, and does not execute HumanEval code. Its accuracy (0.0 on HumanEval and GSM8K) only
+shows that the pipeline runs.
 
 ## Run experiments
 
@@ -53,6 +53,11 @@ python -m src.main run --dataset gsm8k --subset subset_100 --max-turns 3 \
   `superglue`, `mathbench`, `toolqa`. A CSV needs the columns `qid`, `question` and
   `ground_truth`.
 - `--subset subset_100` takes the first 100 questions.
+- `--retry-policy` decides which questions get another turn; see
+  [How the loop works](#how-the-loop-works).
+- Answers may be up to 2048 tokens long for every provider. `OPENAI_MAX_TOKENS`,
+  `ANTHROPIC_MAX_TOKENS`, `REPLICATE_MAX_TOKENS`, `TOGETHER_MAX_TOKENS` and
+  `HUGGINGFACE_MAX_TOKENS` change it. Use the same value for models you compare.
 - `--config configs/experiments/<name>.yaml` turns features on or off (baseline,
   confidence only, full system, and so on).
 - A run resumes from `<out name>_checkpoint.jsonl` if you repeat the command. Questions
@@ -64,14 +69,14 @@ The scaling study, over several models and datasets:
 |---|---|---|
 | `python run_full_scale_study.py --mode demo` | 20 | none |
 | `python run_full_scale_study.py --mode estimate` | none, prints the cost | none |
-| `python run_full_scale_study.py --mode validation` | 100 | $0.06 to $0.18 |
-| `python run_full_scale_study.py --mode medium_scale` | 500 | $3 to $9 |
-| `python run_full_scale_study.py --mode production` | 1000 | $245 to $735 |
+| `python run_full_scale_study.py --mode validation` | 100 | $0.36 |
+| `python run_full_scale_study.py --mode medium_scale` | 500 | $17 |
+| `python run_full_scale_study.py --mode production` | 1000 | $1,470 |
 
 `--models` and `--datasets` accept a list (`gpt-4o-mini,claude-haiku`) or `all`. The
-script shows the estimate and asks before it spends money. The range is one turn versus
-three turns for every question, at 1500 tokens each and the prices in
-`src/scaling/model_registry.py`. Those prices are not updated automatically.
+script shows the estimate and asks before it spends money. It assumes three turns for
+every question, 1500 tokens per question and answer, earlier answers sent again in each
+turn, and the prices in `src/scaling/model_registry.py`. Those prices are not updated automatically.
 
 Analyze a finished study:
 
@@ -147,19 +152,29 @@ A study writes to `full_scale_study_results/`, with `full_scale_study_results.js
 
 1. The learner answers. The answer is extracted from the text and scored against the
    reference.
-2. If it is wrong, the teacher (`src/agents/teacher.py`) labels a likely bias with simple
-   rules: anchoring, availability, hindsight, overgeneralization or confirmation. For code
-   it uses the test results (`src/agents/code_bias_detector.py`).
-3. `src/rts/policy.py` picks a coaching template from the label and the confidence. Its
-   text is added to the question and the learner answers again.
+2. The teacher (`src/agents/teacher.py`, and `src/agents/code_bias_detector.py` for code)
+   labels a likely bias with simple rules: anchoring, availability, hindsight,
+   overgeneralization or confirmation.
+3. `src/rts/policy.py` picks a coaching template from the label and the confidence. The
+   learner gets the question, its earlier answers and the template's text, and answers
+   again.
+
+`--retry-policy` (or `features: retry_policy:` in a config) sets who gets another turn:
+
+| Policy | Asked again | Template chosen from | Measures |
+|---|---|---|---|
+| `always` (default) | Every question, every turn | The answer only | Whether a model notices and corrects its own mistakes |
+| `when_wrong` | Wrong answers only | The answer, the reference and the test results | Correction after being told that the answer is wrong |
+
+`self_correction` in the output compares first and last answers, including right answers
+that became wrong (`right_to_wrong`). A run cannot be resumed with another policy.
 
 What this means for conclusions:
 
-- The reference answer decides whether there is another try. The study measures
-  correction when told the answer is wrong, not whether a model notices by itself. Scores
-  cannot go down across turns.
-- The second prompt does not contain the first answer. The model is not shown what it is
-  correcting.
+- With `always`, scores can go down across turns. With `when_wrong` they cannot, so an
+  improvement there is not evidence of self-correction.
+- In each turn, `teacher_bias` and `accuracy` are computed with the reference, for
+  analysis. `evaluator_bias_label_before` is the label that chose the template.
 - Model sizes in the registry are guesses for the closed models. OpenAI and Anthropic do
   not publish them, so any fit against size depends on those guesses.
 - HumanEval runs generated code on your machine with a time limit. That is not a strong
@@ -180,6 +195,13 @@ runs are unchanged. The code has been fixed, so new runs will not match them.
 - **Ensembles did not vote on answers.** They compared whole responses.
 - **The model received the name of the coaching template**, such as `counter_anchor_v1`,
   not its text.
+- **Self-correction was not tested.** No model was shown its earlier answer, and only
+  answers that the answer key called wrong were asked again.
+- **Claude and Replicate answers were cut off at 256 tokens** (1024 for code), while
+  OpenAI models had up to 2048.
+- **Correct HumanEval code was scored as wrong.** The scorer dropped imports and helper
+  functions and cut functions short. Scoring the saved first answers again, without new
+  model calls, raises GPT-4o-mini from 123 to 144 of 164 and Claude Haiku from 61 to 123.
 - **Some ToolQA answers were chosen using the reference.** See the ToolQA guide.
 
 Only the GSM8K and HumanEval runs of GPT-4o-mini and Claude Haiku in `tracked_runs/` are

@@ -5,6 +5,7 @@ from collections import Counter
 import random
 import time
 
+from src.agents.conversation import as_transcript, build_messages, max_output_tokens
 from src.agents.demo import demo_answer
 from src.eval.reasoning_extractor import ReasoningExtractor
 from src.metrics.accuracy import dataset_kind, extract_answer
@@ -151,7 +152,8 @@ class EnsembleLearnerBot:
             else:
                 try:
                     returned, confidence, text = self._call_heterogeneous_model_resilient(
-                        q, template, provider, model, experiment_id, dataset_name, member_id, turn_number
+                        q, template, provider, model, experiment_id, dataset_name, member_id, turn_number,
+                        self._member_history(hist, i)
                     )
                     if returned.startswith(("ERROR_", "UNKNOWN_PROVIDER")):
                         raise RuntimeError(f"{returned}: {text}")
@@ -211,11 +213,26 @@ class EnsembleLearnerBot:
         
         return final_answer, final_confidence, combined_response
     
+    @staticmethod
+    def _member_history(hist: List[Dict[str, Any]] | None, member: int) -> List[Dict[str, Any]]:
+        """Return the earlier turns as one member saw them: its own responses.
+
+        A member that gave no answer in a turn gets the voted answer instead.
+        """
+        turns = []
+        for turn in hist or []:
+            votes = turn.get("votes") or []
+            own = votes[member] if member < len(votes) else {}
+            text = own["response"] if own.get("answer") is not None else str(turn["answer"])
+            turns.append({"response_text": text, "template": turn.get("template")})
+        return turns
+
     def _final_answer(self, text: str, q: str, dataset_name: str, is_code_task: bool) -> str | None:
         """Reduce one model's response to the answer it votes for."""
         if is_code_task:
             names = re.findall(r"def\s+(\w+)\s*\(", q)
-            return self._extractor.extract_code_answer(text, names[-1] if names else "")[0]
+            problem = q.split("Problem:\n", 1)[-1].split("\n\nPlease show", 1)[0]
+            return self._extractor.extract_code_answer(text, names[-1] if names else "", problem)[0]
         return extract_answer(text, dataset_kind(dataset_name))
 
     def _estimate_cost(self, q: str, model: str) -> float | None:
@@ -254,7 +271,8 @@ class EnsembleLearnerBot:
     def _call_heterogeneous_model_resilient(self, q: str, template: str | None = None, 
                                            provider: str = None, model: str = None,
                                            experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                                           sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                                           sample_id: str = "unknown", turn_number: int = 0,
+                                         hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call a specific model from a specific provider with error handling - supports heterogeneous ensembles"""
         
         max_retries = 3
@@ -263,7 +281,7 @@ class EnsembleLearnerBot:
         for attempt in range(max_retries):
             try:
                 return self._call_heterogeneous_model(
-                    q, template, provider, model, experiment_id, dataset_name, sample_id, turn_number
+                    q, template, provider, model, experiment_id, dataset_name, sample_id, turn_number, hist
                 )
             except Exception as e:
                 if attempt == max_retries - 1:
@@ -287,7 +305,8 @@ class EnsembleLearnerBot:
     def _call_heterogeneous_model(self, q: str, template: str | None = None, 
                                  provider: str = None, model: str = None,
                                  experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                                 sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                                 sample_id: str = "unknown", turn_number: int = 0,
+                               hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call a specific model from a specific provider - supports heterogeneous ensembles"""
         
         if os.getenv("DEMO_MODE", "0") == "1" or provider == "demo":
@@ -302,13 +321,13 @@ class EnsembleLearnerBot:
             self.provider = provider
             
             if provider == "openai":
-                return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number)
+                return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
             elif provider == "anthropic":
-                return self._call_anthropic(q, template, experiment_id, dataset_name, sample_id, turn_number)
+                return self._call_anthropic(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
             elif provider == "replicate":
-                return self._call_replicate(q, template, experiment_id, dataset_name, sample_id, turn_number)
+                return self._call_replicate(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
             elif provider == "huggingface":
-                return self._call_huggingface(q, template, experiment_id, dataset_name, sample_id, turn_number)
+                return self._call_huggingface(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
             else:
                 return f"UNKNOWN_PROVIDER_{provider}", 0.1, f"Error: Unknown provider {provider} specified."
         
@@ -317,27 +336,10 @@ class EnsembleLearnerBot:
             self.model = original_model
             self.provider = original_provider
     
-    def _call_single_model(self, q: str, template: str | None = None, 
-                          experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                          sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
-        """Call a single model - routes to appropriate provider method (legacy method for homogeneous ensembles)"""
-        if os.getenv("DEMO_MODE", "0") == "1" or self.provider == "demo":
-            return demo_answer(q)
-
-        if self.provider == "openai":
-            return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number)
-        elif self.provider == "anthropic":
-            return self._call_anthropic(q, template, experiment_id, dataset_name, sample_id, turn_number)
-        elif self.provider == "replicate":
-            return self._call_replicate(q, template, experiment_id, dataset_name, sample_id, turn_number)
-        elif self.provider == "huggingface":
-            return self._call_huggingface(q, template, experiment_id, dataset_name, sample_id, turn_number)
-        else:
-            return "UNKNOWN_PROVIDER", 0.1, "Error: Unknown provider specified."
-
     def _call_openai(self, q: str, template: str | None = None, 
                      experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                     sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                     sample_id: str = "unknown", turn_number: int = 0,
+                     hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call OpenAI API."""
         from openai import OpenAI
         from ..utils.rate_limit import safe_openai_chat_completion
@@ -345,19 +347,18 @@ class EnsembleLearnerBot:
         # Avoid global terse constraints; let dataset-level prompt dictate behavior
         sys_prompt = ""
         
-        # Handle template parameter
-        user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+        messages = build_messages(q, hist, template)
         
-        # Heuristic: detect code-generation tasks (HumanEval) to allow larger outputs for reasoning traces
+        # Heuristic: detect code-generation tasks (HumanEval)
         is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q) or ("reasoning" in q)
-        max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "2048" if is_code_task else "1024"))  # Increased for reasoning traces
+        max_tokens = max_output_tokens("openai")
         temperature = float(os.getenv("OPENAI_TEMPERATURE", "0.2"))
         
         try:
             resp = safe_openai_chat_completion(
                 client=client,
                 model=self.model,
-                messages=(([{"role":"system","content":sys_prompt}] if sys_prompt else []) + [{"role":"user","content":user_prompt}]),
+                messages=([{"role":"system","content":sys_prompt}] if sys_prompt else []) + messages,
                 temperature=temperature, max_tokens=max_tokens
             )
             
@@ -403,23 +404,23 @@ class EnsembleLearnerBot:
 
     def _call_anthropic(self, q: str, template: str | None = None, 
                         experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                        sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                        sample_id: str = "unknown", turn_number: int = 0,
+                        hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call Anthropic Claude API."""
         try:
             import anthropic
             client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
             
-            # Handle template parameter
-            user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+            messages = build_messages(q, hist, template)
             
             # Heuristic: detect code-generation tasks
             is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q)
-            max_tokens = 1024 if is_code_task else 256
+            max_tokens = max_output_tokens("anthropic")
             temperature = float(os.getenv("ANTHROPIC_TEMPERATURE", os.getenv("OPENAI_TEMPERATURE", "0.2")))
             
             response = client.messages.create(
                 model=self.model,
-                messages=[{"role": "user", "content": user_prompt}],
+                messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens
             )
@@ -459,17 +460,17 @@ class EnsembleLearnerBot:
 
     def _call_replicate(self, q: str, template: str | None = None, 
                         experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                        sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                        sample_id: str = "unknown", turn_number: int = 0,
+                        hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call Replicate API (for Llama models)."""
         try:
             import replicate
             
-            # Handle template parameter
-            user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+            user_prompt = as_transcript(build_messages(q, hist, template))
             
             # Heuristic: detect code-generation tasks
             is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q)
-            max_tokens = 1024 if is_code_task else 256
+            max_tokens = max_output_tokens("replicate")
             temperature = float(os.getenv("REPLICATE_TEMPERATURE", "0.0"))
             
             response = replicate.run(
@@ -527,7 +528,8 @@ class EnsembleLearnerBot:
 
     def _call_huggingface(self, q: str, template: str | None = None, 
                          experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                         sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                         sample_id: str = "unknown", turn_number: int = 0,
+                         hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call HuggingFace API for Llama models."""
         try:
             from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -547,10 +549,8 @@ class EnsembleLearnerBot:
                 self._hf_tokenizer = tokenizer
             
             # Prepare prompt
-            if template:
-                user_prompt = template.format(question=q)
-            else:
-                user_prompt = f"Question: {q}\nAnswer:"
+            messages = build_messages(q, hist, template)
+            user_prompt = as_transcript(messages) if hist else f"Question: {messages[0]['content']}\nAnswer:"
             
             # Tokenize input
             inputs = self._hf_tokenizer.encode(user_prompt, return_tensors="pt")
@@ -560,20 +560,14 @@ class EnsembleLearnerBot:
             with torch.no_grad():
                 outputs = self._hf_model.generate(
                     inputs,
-                    max_new_tokens=512,
+                    max_new_tokens=max_output_tokens("huggingface"),
                     temperature=0.7,
                     do_sample=True,
                     pad_token_id=self._hf_tokenizer.eos_token_id
                 )
             
-            # Decode response
-            response = self._hf_tokenizer.decode(outputs[0], skip_special_tokens=True)
-            
-            # Extract answer from response
-            if "Answer:" in response:
-                text = response.split("Answer:")[-1].strip()
-            else:
-                text = response[len(user_prompt):].strip()
+            # Decode only what the model added; the prompt may hold earlier answers
+            text = self._hf_tokenizer.decode(outputs[0][len(inputs[0]):], skip_special_tokens=True).strip()
             
             if not text:
                 return "ERROR_EMPTY_RESPONSE", 0.1, "<EMPTY_RESPONSE>"

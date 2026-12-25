@@ -4,77 +4,9 @@ HumanEval scorer for code generation tasks.
 Uses sandboxed execution to validate candidate solutions.
 """
 import os
-import re
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 from .code_executor import execute_code_safely, demo_execute_code
-
-
-def extract_function_from_response(response: str, entry_point: str, prompt: str) -> str:
-    """
-    Extract the function implementation from the model's response.
-    
-    Args:
-        response: The model's response containing code
-        entry_point: Expected function name
-        prompt: Original prompt containing function signature
-    
-    Returns:
-        Extracted function code
-    """
-    # Try to extract a complete function definition first
-    function_pattern = rf'def\s+{re.escape(entry_point)}\s*\([^)]*\):\s*.*?(?=\n\S|\n$|\Z)'
-    match = re.search(function_pattern, response, re.DOTALL | re.MULTILINE)
-    
-    if match:
-        return match.group(0).strip()
-    
-    # If no complete function found, try to extract just the function body
-    # and combine it with the signature from the prompt
-    signature_pattern = rf'def\s+{re.escape(entry_point)}\s*\([^)]*\):'
-    signature_match = re.search(signature_pattern, prompt)
-    
-    if signature_match:
-        signature = signature_match.group(0)
-        
-        # Look for indented code blocks that could be the function body
-        lines = response.split('\n')
-        function_body = []
-        in_code_block = False
-        
-        for line in lines:
-            stripped = line.strip()
-            
-            # Skip empty lines and comments at the start
-            if not in_code_block and (not stripped or stripped.startswith('#')):
-                continue
-            
-            # Start collecting when we see indented code or start of implementation
-            if not in_code_block and (line.startswith('    ') or stripped):
-                in_code_block = True
-            
-            if in_code_block:
-                # Stop at unindented non-empty line (end of function)
-                if stripped and not line.startswith('    ') and not line.startswith('\t'):
-                    break
-                function_body.append(line)
-        
-        if function_body:
-            # Ensure proper indentation
-            indented_body = []
-            for line in function_body:
-                if line.strip():
-                    # Ensure at least 4 spaces of indentation
-                    if not line.startswith('    '):
-                        indented_body.append('    ' + line.strip())
-                    else:
-                        indented_body.append(line)
-                else:
-                    indented_body.append('')
-            
-            return signature + '\n' + '\n'.join(indented_body)
-    
-    # Fallback: return the response as-is and hope for the best
-    return response.strip()
+from .solution_extractor import extract_solution, prompt_context
 
 
 def score_humaneval_candidate(
@@ -115,14 +47,10 @@ def score_humaneval_candidate(
         # Extract the function from the response
         # Handle both 'question' and 'prompt' fields
         prompt = task.get('question', task.get('prompt', ''))
-        extracted_function = extract_function_from_response(
-            candidate_response, 
-            task['entry_point'], 
-            prompt
-        )
-        result['extracted_function'] = extracted_function
+        extracted_function = extract_solution(candidate_response, task['entry_point'], prompt)
+        result['extracted_function'] = extracted_function or ''
         
-        if not extracted_function.strip():
+        if not extracted_function:
             result['error'] = 'No function code could be extracted from response'
             return result
         
@@ -137,7 +65,8 @@ def score_humaneval_candidate(
             execution_result = execute_code_safely(
                 extracted_function,
                 task['test'],
-                task['entry_point']
+                task['entry_point'],
+                context_code=prompt_context(prompt, task['entry_point'])
             )
         
         result['execution_result'] = execution_result

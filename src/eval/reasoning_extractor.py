@@ -7,9 +7,10 @@ Preserves the complete reasoning while identifying the final answer for accuracy
 """
 
 import re
-import ast
 from typing import Dict, Any, Optional, Tuple
 from pathlib import Path
+
+from .solution_extractor import extract_solution
 
 
 class ReasoningExtractor:
@@ -29,15 +30,6 @@ class ReasoningExtractor:
             r"\\boxed\{([+-]?\d+(?:\.\d+)?)\}",
             # Last number in text (fallback)
             r"([+-]?\d+(?:\.\d+)?)(?:\s*\.?\s*$)",
-        ]
-        
-        # Code function patterns
-        self.code_patterns = [
-            # Python function definition (complete)
-            r"```(?:python)?\s*\n?(def\s+\w+.*?(?:\n(?:\s{4}.*|\s*$))*)\n?```",
-            r"(def\s+\w+.*?(?:\n(?:\s{4}.*|\s*$))*)",
-            # Fallback for any code block
-            r"```(?:python)?\s*\n?(.*?)\n?```",
         ]
     
     def extract_math_answer(self, reasoning_text: str) -> Tuple[Optional[str], str]:
@@ -79,13 +71,14 @@ class ReasoningExtractor:
         
         return None, f"No numeric answer found in reasoning: {text[:100]}..."
     
-    def extract_code_answer(self, reasoning_text: str, entry_point: str) -> Tuple[Optional[str], str]:
+    def extract_code_answer(self, reasoning_text: str, entry_point: str, prompt: str = "") -> Tuple[Optional[str], str]:
         """
-        Extract Python function from code reasoning.
+        Extract the Python function, with the imports and helpers it uses.
         
         Args:
             reasoning_text: Full reasoning trace from model
             entry_point: Expected function name
+            prompt: The task, for responses that hold only the function body
             
         Returns:
             (extracted_code, reasoning_summary)
@@ -95,39 +88,10 @@ class ReasoningExtractor:
         
         text = reasoning_text.strip()
         
-        # Try to extract function definition
-        for pattern in self.code_patterns:
-            matches = list(re.finditer(pattern, text, re.MULTILINE | re.DOTALL))
-            if matches:
-                # Take the last complete match
-                for match in reversed(matches):
-                    code = match.group(1).strip()
-                    
-                    # Validate it's a proper function
-                    if self._validate_function(code, entry_point):
-                        reasoning_summary = self._create_code_reasoning_summary(text, code)
-                        return code, reasoning_summary
-        
-        # Fallback: look for function definition without code blocks
-        func_pattern = rf"def\s+{re.escape(entry_point)}\s*\([^)]*\).*?(?=\ndef|\Z)"
-        matches = list(re.finditer(func_pattern, text, re.MULTILINE | re.DOTALL))
-        if matches:
-            code = matches[-1].group(0).strip()
-            if self._validate_function(code, entry_point):
-                reasoning_summary = self._create_code_reasoning_summary(text, code)
-                return code, reasoning_summary
-        
-        # Last resort: return any code-like content
-        lines = text.split('\n')
-        code_lines = [line for line in lines if line.strip().startswith('def ') or 
-                     (line.strip() and (line.startswith('    ') or line.startswith('\t')))]
-        
-        if code_lines:
-            code = '\n'.join(code_lines).strip()
-            reasoning_summary = self._create_code_reasoning_summary(text, code)
-            return code, reasoning_summary
-        
-        return None, f"No function definition found in reasoning: {text[:100]}..."
+        code = extract_solution(text, entry_point, prompt)
+        if code is None:
+            return None, f"No function definition found in reasoning: {text[:100]}..."
+        return code, self._create_code_reasoning_summary(text, code)
     
     def _normalize_numeric_answer(self, answer: str) -> Optional[str]:
         """Normalize numeric answer for consistency."""
@@ -151,20 +115,6 @@ class ReasoningExtractor:
                 return str(num)
         except ValueError:
             return None
-    
-    def _validate_function(self, code: str, expected_name: str) -> bool:
-        """Validate that code contains a proper function definition."""
-        if not code or not expected_name:
-            return False
-            
-        try:
-            # Check if code parses as valid Python
-            ast.parse(code)
-            
-            # Check if it defines the expected function
-            return f"def {expected_name}" in code
-        except (SyntaxError, ValueError):
-            return False
     
     def _create_math_reasoning_summary(self, full_reasoning: str, extracted_answer: str) -> str:
         """Create a summary of math reasoning process."""

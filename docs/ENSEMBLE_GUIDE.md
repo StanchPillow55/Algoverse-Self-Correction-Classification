@@ -268,7 +268,7 @@ python run_ensemble_experiments.py \
   models can no longer change the winner.
 
 `temperature` and `max_tokens` under `experiment_settings` are not read. Set
-`OPENAI_TEMPERATURE` and `OPENAI_MAX_TOKENS` instead.
+`OPENAI_TEMPERATURE` and `<PROVIDER>_MAX_TOKENS` (such as `ANTHROPIC_MAX_TOKENS`) instead.
 
 ## Best Practices
 

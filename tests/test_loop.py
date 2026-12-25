@@ -34,8 +34,10 @@ def write_csv(path, rows, topic="t"):
     return str(path)
 
 
-def run(dataset, out, learner, **kwargs):
+def run(dataset, out, learner, retry_policy="when_wrong", **kwargs):
+    """These tests script one answer per question, so only wrong answers are retried."""
     kwargs.setdefault("experiment_id", Path(out).stem)
+    kwargs["config"] = {**kwargs.get("config", {}), "features": {"retry_policy": retry_policy}}
     return run_dataset(str(dataset), str(out), provider="openai", learner_factory=lambda errors: learner, **kwargs)
 
 
