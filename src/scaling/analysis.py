@@ -17,6 +17,8 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from dataclasses import dataclass
 
+from src.utils.trace_loading import load_traces
+
 try:
     from .model_registry import get_model_config, MODEL_REGISTRY
 except ImportError:
@@ -57,6 +59,41 @@ def power_law_func(x: np.ndarray, a: float, alpha: float) -> np.ndarray:
     return a * np.power(x, alpha)
 
 
+def _mean_interval(values: List[float]) -> Tuple[float, float]:
+    """95% t interval for the mean; just the mean when there is no spread to measure."""
+    mean = float(np.mean(values))
+    if len(values) < 2 or np.ptp(values) == 0:
+        return (mean, mean)
+    low, high = stats.t.interval(0.95, len(values) - 1, loc=mean, scale=stats.sem(values))
+    return (float(low), float(high))
+
+
+def _find_model(name: str):
+    """Look a model up by registry key or by the provider's own id."""
+    config = get_model_config(name)
+    if config:
+        return config
+    return next((c for c in MODEL_REGISTRY.values() if c.api_model_name == name), None)
+
+
+def _find_runs(results_dir: Path):
+    """Yield (traces file, model, task) for each finished run under results_dir."""
+    study_file = results_dir / "full_scale_study_results.json"
+    if study_file.is_file():
+        study = json.loads(study_file.read_text(encoding="utf-8"))
+        for run in study.get("experiments", []):
+            if run.get("status") != "completed":
+                continue
+            # The path may have been recorded relative to another folder.
+            traces = results_dir / Path(run["execution"]["traces_file"]).name
+            yield traces, run["model"]["key"], run["dataset"]["name"]
+        return
+    for traces in sorted(results_dir.glob("**/traces.json")):
+        config_file = traces.parent / "config.json"
+        config = json.loads(config_file.read_text(encoding="utf-8")) if config_file.is_file() else {}
+        yield traces, config.get("model") or "unknown", Path(str(config.get("dataset") or "unknown")).stem
+
+
 def compute_delta_improvement(
     traces: List[Dict[str, Any]]
 ) -> Dict[str, float]:
@@ -95,21 +132,16 @@ def compute_delta_improvement(
     final_mean = np.mean(final_accuracies)
     delta = final_mean - initial_mean
     
-    # Compute confidence intervals
-    initial_ci = stats.t.interval(0.95, len(initial_accuracies)-1, 
-                                 loc=initial_mean, 
-                                 scale=stats.sem(initial_accuracies))
-    final_ci = stats.t.interval(0.95, len(final_accuracies)-1,
-                               loc=final_mean,
-                               scale=stats.sem(final_accuracies))
-    
+    initial_ci = _mean_interval(initial_accuracies)
+    final_ci = _mean_interval(final_accuracies)
+
     return {
         "initial_accuracy": initial_mean,
         "final_accuracy": final_mean,
         "delta_improvement": delta,
         "initial_ci": initial_ci,
         "final_ci": final_ci,
-        "num_samples": len(traces)
+        "num_samples": len(initial_accuracies)
     }
 
 
@@ -198,51 +230,27 @@ def analyze_scaling_results(
     Returns:
         Dictionary with scaling analysis results
     """
-    if task_types is None:
-        task_types = ["toolqa", "superglue", "college_math", "humaneval"]
-    
+    results_dir = Path(results_dir)
     scaling_results = []
-    
-    # Collect results from all experiments
-    for result_file in results_dir.glob("**/traces.json"):
+
+    for result_file, model_name, task_type in _find_runs(results_dir):
         try:
-            with open(result_file, 'r') as f:
-                data = json.load(f)
-            
-            # Extract model info from path or config
-            config_file = result_file.parent / "config.json"
-            model_name = "unknown"
-            if config_file.exists():
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                model_name = config.get('model', 'unknown')
-            
-            # Get model configuration
-            model_config = get_model_config(model_name)
+            model_config = _find_model(model_name)
             if not model_config:
+                print(f"Skipping {result_file}: model {model_name!r} is not in the registry")
                 continue
-                
+
             # Compute metrics
-            traces = data.get('traces', [])
+            traces = load_traces(result_file)
+            if not traces:
+                print(f"Skipping {result_file}: no traces")
+                continue
             metrics = compute_delta_improvement(traces)
             
             # Estimate cost
             cost_per_sample = model_config.cost_per_1k_tokens * 2  # Rough estimate
             improvement_per_dollar = (metrics['delta_improvement'] / cost_per_sample 
                                     if cost_per_sample > 0 else 0)
-            
-            # Determine task type from traces or config
-            task_type = "unknown"
-            if traces:
-                first_qid = traces[0].get('qid', '')
-                if 'humaneval' in first_qid.lower():
-                    task_type = "humaneval"
-                elif 'toolqa' in first_qid.lower():
-                    task_type = "toolqa"
-                elif any(task in first_qid.lower() for task in ['boolq', 'copa', 'rte']):
-                    task_type = "superglue"
-                else:
-                    task_type = "college_math"
             
             result = ScalingResult(
                 model_name=model_config.name,
@@ -263,6 +271,9 @@ def analyze_scaling_results(
             print(f"Error processing {result_file}: {e}")
             continue
     
+    if task_types is None:
+        task_types = sorted({r.task_type for r in scaling_results})
+
     # Analyze scaling laws by task type
     analysis = {
         "scaling_results": scaling_results,

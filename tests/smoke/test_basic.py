@@ -16,7 +16,7 @@ def test_project_structure():
     assert (project_root / "src").exists()
     assert (project_root / "tests").exists()
     assert (project_root / "data").exists()
-    assert (project_root / "models").exists()
+    assert (project_root / "configs").exists()
     
     # Check that essential files exist
     assert (project_root / "README.md").exists()
@@ -31,19 +31,13 @@ def test_src_module_structure():
     
     # Check that active submodules exist
     assert (src_dir / "utils").exists()
-    assert (src_dir / "data_collection").exists() 
+    assert (src_dir / "data").exists()    # Dataset loaders
     assert (src_dir / "agents").exists()  # Teacher/learner agents
     assert (src_dir / "loop").exists()    # Main runner
     
     # Check that __init__.py files exist
     assert (src_dir / "__init__.py").exists()
     assert (src_dir / "utils" / "__init__.py").exists()
-    
-    # Check that legacy modules were moved
-    legacy_dir = project_root / "legacy"
-    assert (legacy_dir / "embeddings").exists()
-    assert (legacy_dir / "classification").exists()
-    assert (legacy_dir / "post_processing").exists()
 
 
 def test_requirements_file():

@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 import logging
 
+from src.utils.trace_loading import load_traces
+
 logger = logging.getLogger(__name__)
 
 class EnhancedTraceFormatter:
@@ -61,40 +63,13 @@ class EnhancedTraceFormatter:
         return outputs
     
     def _load_traces(self, traces_path: Path) -> List[Dict[str, Any]]:
-        """Load traces from JSON or JSONL file."""
-        traces = []
-        
-        # Try to load as JSON first (regardless of extension)
-        try:
-            with open(traces_path, 'r') as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    traces = data
-                elif isinstance(data, dict) and 'traces' in data:
-                    traces = data['traces']
-                elif isinstance(data, dict) and 'items' in data:
-                    traces = data['items']
-                elif isinstance(data, dict) and 'summary' in data:
-                    traces = data.get('traces', [])
-        except json.JSONDecodeError:
-            # If JSON fails, try JSONL
-            if traces_path.suffix == '.jsonl':
-                with open(traces_path, 'r') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line:
-                            try:
-                                traces.append(json.loads(line))
-                            except json.JSONDecodeError:
-                                continue
-        
-        return traces
+        return load_traces(traces_path)
     
     def _save_full_traces_txt(self, traces: List[Dict[str, Any]], output_dir: Path):
         """Save full traces as individual .txt files for each sample."""
         for i, trace in enumerate(traces):
             sample_id = trace.get('id', f'sample_{i}')
-            filename = f"{sample_id}_full_trace.txt"
+            filename = f"{str(sample_id).replace('/', '_')}_full_trace.txt"
             filepath = output_dir / filename
             
             with open(filepath, 'w') as f:

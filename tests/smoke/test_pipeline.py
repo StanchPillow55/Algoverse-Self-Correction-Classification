@@ -13,13 +13,8 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-try:
-    from src.utils.error_types import ErrorType, get_all_error_types, get_error_definition
-    from src.utils.config import Config
-    from src.classification.classifier import ErrorClassifier
-    from src.post_processing.error_router import ErrorRouter
-except ImportError as e:
-    pytest.skip(f"Import error: {e}", allow_module_level=True)
+from src.utils.error_types import ErrorType, get_all_error_types, get_error_definition
+from src.utils.config import Config
 
 
 def test_error_types_import():
@@ -45,28 +40,10 @@ def test_config_loading():
     Config.load()
 
 
-def test_classifier_initialization():
-    """Test that the classifier can be initialized."""
-    classifier = ErrorClassifier()
-    assert classifier.model is not None
-
-
-def test_error_router_initialization():
-    """Test that the error router can be initialized."""
-    router = ErrorRouter()
-    assert router.confidence_threshold == 0.7
-    
-    # Test routing
-    route_info = router.route_error(ErrorType.ANSWER_WAVERING, 0.8)
-    assert route_info["error_type"] == "answer_wavering"
-    assert route_info["confidence"] == 0.8
-    assert route_info["requires_correction"] is True
-
-
 def test_main_module_import():
     """Test that the main module can be imported."""
     from src import main
-    assert main.main is not None
+    assert callable(main)
 
 
 if __name__ == "__main__":
