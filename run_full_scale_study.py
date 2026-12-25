@@ -126,7 +126,12 @@ class FullScaleStudyRunner:
         return success
     
     def estimate_total_cost(self, models=None, datasets=None) -> Dict[str, Any]:
-        """Estimate the cost of the chosen models and datasets (one turn per question)."""
+        """Estimate the cost of the chosen models and datasets.
+
+        Every question gets all turns, and each turn sends the earlier answers again:
+        turn 2 costs about two single turns and turn 3 about three.
+        """
+        all_turns = sum(range(1, self.max_turns + 1))
         models = models or self.models
         datasets = datasets or self.datasets
         print("\n💰 COST ESTIMATION...")
@@ -150,7 +155,7 @@ class FullScaleStudyRunner:
                         num_runs=1
                     )
                     
-                    cost_info["worst_case_usd"] = cost_info["total_cost_usd"] * self.max_turns
+                    cost_info["worst_case_usd"] = cost_info["total_cost_usd"] * all_turns
                     model_breakdown[dataset_name] = cost_info
                     model_cost += cost_info["total_cost_usd"]
                     
@@ -166,12 +171,12 @@ class FullScaleStudyRunner:
             
             print(f"  {model_key:<15} ${model_cost:>8.2f}")
         
-        print(f"\n💳 TOTAL ESTIMATED COST: ${total_cost:.2f}")
-        print(f"   Up to ${total_cost * self.max_turns:.2f} if every question uses all {self.max_turns} turns")
+        print(f"\n💳 ESTIMATED COST OF ONE TURN: ${total_cost:.2f}")
+        print(f"   TOTAL FOR ALL {self.max_turns} TURNS: ${total_cost * all_turns:.2f}")
         
         cost_summary = {
             "total_estimated_cost_usd": total_cost,
-            "worst_case_cost_usd": total_cost * self.max_turns,
+            "worst_case_cost_usd": total_cost * all_turns,
             "cost_breakdown": cost_breakdown,
             "total_experiments": len(models) * len(datasets),
             "total_samples": sum(min(c["max_samples"], self.max_questions_per_dataset) 
@@ -387,7 +392,7 @@ class FullScaleStudyRunner:
         cost_info = self.estimate_total_cost(models_to_run, datasets_to_run)
         
         if not dry_run and not self.demo:
-            print(f"\n⚠️  This will cost approximately ${cost_info['total_estimated_cost_usd']:.2f}")
+            print(f"\n⚠️  This will cost approximately ${cost_info['worst_case_cost_usd']:.2f}")
             response = input("Continue? (y/N): ")
             if response.lower() != 'y':
                 print("Study cancelled.")

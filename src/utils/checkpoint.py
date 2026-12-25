@@ -106,7 +106,7 @@ class CheckpointManager:
                     if record.get("status") == "success" and record.get("turns"):
                         self._traces[str(record["qid"])] = {
                             key: record.get(key)
-                            for key in ("qid", "question", "reference", "turns", "final_accuracy")
+                            for key in ("qid", "question", "reference", "turns", "final_accuracy", "retry_policy")
                         }
         trace = self._traces.get(str(qid))
         if trace is None:

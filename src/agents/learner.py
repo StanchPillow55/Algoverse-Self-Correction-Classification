@@ -2,6 +2,7 @@ import os, re, json
 from typing import Tuple, List, Dict, Any
 from pathlib import Path
 
+from src.agents.conversation import as_transcript, build_messages, max_output_tokens
 from src.agents.demo import demo_answer
 from src.rts.instructions import instruction_text
 
@@ -79,21 +80,22 @@ class LearnerBot:
             template = instruction_text(template)
 
         if self.provider == "openai":
-            return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number)
+            return self._call_openai(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
         elif self.provider == "anthropic":
-            return self._call_anthropic(q, template, experiment_id, dataset_name, sample_id, turn_number)
+            return self._call_anthropic(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
         elif self.provider == "replicate":
-            return self._call_replicate(q, template, experiment_id, dataset_name, sample_id, turn_number)
+            return self._call_replicate(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
         elif self.provider == "huggingface":
-            return self._call_huggingface(q, template, experiment_id, dataset_name, sample_id, turn_number)
+            return self._call_huggingface(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
         elif self.provider == "together":
-            return self._call_together(q, template, experiment_id, dataset_name, sample_id, turn_number)
+            return self._call_together(q, template, experiment_id, dataset_name, sample_id, turn_number, hist)
         else:
             return "UNKNOWN_PROVIDER", 0.1, "Error: Unknown provider specified."
 
     def _call_openai(self, q: str, template: str | None = None, 
                      experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                     sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                     sample_id: str = "unknown", turn_number: int = 0,
+                     hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call OpenAI API."""
         from openai import OpenAI
         from ..utils.rate_limit import safe_openai_chat_completion
@@ -101,19 +103,18 @@ class LearnerBot:
         # Avoid global terse constraints; let dataset-level prompt dictate behavior
         sys_prompt = ""
         
-        # Handle template parameter
-        user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+        messages = build_messages(q, hist, template)
         
-        # Heuristic: detect code-generation tasks (HumanEval) to allow larger outputs for reasoning traces
+        # Heuristic: detect code-generation tasks (HumanEval)
         is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q) or ("reasoning" in q)
-        max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "2048" if is_code_task else "1024"))  # Increased for reasoning traces
+        max_tokens = max_output_tokens("openai")
         temperature = float(os.getenv("OPENAI_TEMPERATURE", "0.2"))
         
         try:
             resp = safe_openai_chat_completion(
                 client=client,
                 model=self.model,
-                messages=(([{"role":"system","content":sys_prompt}] if sys_prompt else []) + [{"role":"user","content":user_prompt}]),
+                messages=([{"role":"system","content":sys_prompt}] if sys_prompt else []) + messages,
                 temperature=temperature, max_tokens=max_tokens
             )
             
@@ -159,27 +160,27 @@ class LearnerBot:
 
     def _call_anthropic(self, q: str, template: str | None = None, 
                         experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                        sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                        sample_id: str = "unknown", turn_number: int = 0,
+                        hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call Anthropic Claude API."""
         try:
             import anthropic
             client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
             
-            # Handle template parameter
-            user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+            messages = build_messages(q, hist, template)
             
             # Add system prompt for proper Claude behavior
             sys_prompt = "You are a helpful AI assistant. Follow the instructions carefully and provide complete, accurate responses. Show your work and reasoning clearly."
             
             # Heuristic: detect code-generation tasks
             is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q)
-            max_tokens = 1024 if is_code_task else 256
+            max_tokens = max_output_tokens("anthropic")
             temperature = float(os.getenv("ANTHROPIC_TEMPERATURE", os.getenv("OPENAI_TEMPERATURE", "0.2")))
             
             response = client.messages.create(
                 model=self.model,
                 system=sys_prompt,
-                messages=[{"role": "user", "content": user_prompt}],
+                messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens
             )
@@ -227,17 +228,17 @@ class LearnerBot:
 
     def _call_replicate(self, q: str, template: str | None = None, 
                         experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                        sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                        sample_id: str = "unknown", turn_number: int = 0,
+                        hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call Replicate API (for Llama models)."""
         try:
             import replicate
             
-            # Handle template parameter
-            user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+            user_prompt = as_transcript(build_messages(q, hist, template))
             
             # Heuristic: detect code-generation tasks
             is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q)
-            max_tokens = 1024 if is_code_task else 256
+            max_tokens = max_output_tokens("replicate")
             temperature = float(os.getenv("REPLICATE_TEMPERATURE", "0.0"))
             
             response = replicate.run(
@@ -295,7 +296,8 @@ class LearnerBot:
 
     def _call_together(self, q: str, template: str | None = None, 
                        experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                       sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                       sample_id: str = "unknown", turn_number: int = 0,
+                       hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call Together AI API (OpenAI-compatible interface for Llama models)."""
         try:
             from together import Together
@@ -307,24 +309,20 @@ class LearnerBot:
             
             client = Together(api_key=api_key)
             
-            # Handle template parameter
-            user_prompt = f"{q}\n[Instruction]: {template}" if template else q
+            messages = build_messages(q, hist, template)
             
             # Add system prompt for Llama models
             sys_prompt = "You are a helpful AI assistant. Follow the instructions carefully and provide complete, accurate responses. Show your work and reasoning clearly."
             
             # Heuristic: detect code-generation tasks
             is_code_task = ("Python function" in q) or ("code block" in q) or ("def " in q) or ("reasoning" in q)
-            max_tokens = int(os.getenv("TOGETHER_MAX_TOKENS", "2048" if is_code_task else "1024"))
+            max_tokens = max_output_tokens("together")
             temperature = float(os.getenv("TOGETHER_TEMPERATURE", "0.2"))
             
             # Make API call using OpenAI-compatible interface
             response = client.chat.completions.create(
                 model=self.model,
-                messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
+                messages=[{"role": "system", "content": sys_prompt}] + messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 top_p=0.9,
@@ -377,7 +375,8 @@ class LearnerBot:
 
     def _call_huggingface(self, q: str, template: str | None = None, 
                          experiment_id: str = "unknown", dataset_name: str = "unknown", 
-                         sample_id: str = "unknown", turn_number: int = 0) -> Tuple[str, float, str]:
+                         sample_id: str = "unknown", turn_number: int = 0,
+                         hist: List[Dict[str, Any]] | None = None) -> Tuple[str, float, str]:
         """Call HuggingFace API for Llama models."""
         try:
             from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -397,10 +396,8 @@ class LearnerBot:
                 self._hf_tokenizer = tokenizer
             
             # Prepare prompt
-            if template:
-                user_prompt = f"Question: {q}\n[Instruction]: {template}\nAnswer:"
-            else:
-                user_prompt = f"Question: {q}\nAnswer:"
+            messages = build_messages(q, hist, template)
+            user_prompt = as_transcript(messages) if hist else f"Question: {messages[0]['content']}\nAnswer:"
             
             # Tokenize input
             inputs = self._hf_tokenizer.encode(user_prompt, return_tensors="pt")
@@ -410,20 +407,14 @@ class LearnerBot:
             with torch.no_grad():
                 outputs = self._hf_model.generate(
                     inputs,
-                    max_new_tokens=512,
+                    max_new_tokens=max_output_tokens("huggingface"),
                     temperature=0.7,
                     do_sample=True,
                     pad_token_id=self._hf_tokenizer.eos_token_id
                 )
             
-            # Decode response
-            response = self._hf_tokenizer.decode(outputs[0], skip_special_tokens=True)
-            
-            # Extract answer from response
-            if "Answer:" in response:
-                text = response.split("Answer:")[-1].strip()
-            else:
-                text = response[len(user_prompt):].strip()
+            # Decode only what the model added; the prompt may hold earlier answers
+            text = self._hf_tokenizer.decode(outputs[0][len(inputs[0]):], skip_special_tokens=True).strip()
             
             if not text:
                 return "ERROR_EMPTY_RESPONSE", 0.1, "<EMPTY_RESPONSE>"

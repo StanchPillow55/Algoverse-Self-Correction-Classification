@@ -28,6 +28,10 @@ Teacher-Bot: detect {bias₀, conf₀} and decide:
                loop until: STOP rules
 ```
 
+Each request after the first contains the question, the learner's earlier answers, the
+coaching sent between them, and the new template (`src/agents/conversation.py`). It never
+contains scores or test results.
+
 ## Cognitive Bias Detection
 
 The teacher-bot uses heuristic rules to detect 5 cognitive biases:
@@ -83,14 +87,15 @@ Combined confidence = average of available signals (defaults to 0.5 if none)
 
 ## STOP Rules
 
-The teacher stops reprompting when ANY condition is met:
+The retry policy decides (`--retry-policy`, or `features: retry_policy:` in a config):
 
-1. **Correctness**: Answer matches reference → STOP
-2. **Max turns**: Reached configured limit (default: 3) → STOP
-3. **Two non-improvements**: Consecutive failed attempts → STOP (implicit via max_turns)
-4. **Negative expected gain**: Teacher predicts reprompt will hurt → STOP
+- **`always`** (default): every question gets all turns (default: 3). The template is
+  chosen without the reference or the test results, so neither the extra turn nor the
+  wording tells the learner whether it was right.
+- **`when_wrong`**: stops as soon as the answer matches the reference. This uses the
+  answer key, so it does not measure whether a model notices its own mistakes.
 
-Additional stop conditions can be configured in `configs/stop_rules.yaml`.
+`configs/stop_rules.yaml` is not read by the code.
 
 ## Template Structure
 

@@ -188,6 +188,7 @@ class MultiTurnErrorHandler:
                 "question": sample_data.get("question", ""),
                 "reference": sample_data.get("reference", ""),
                 "final_accuracy": sample_data.get("final_accuracy", 0),
+                "retry_policy": sample_data.get("retry_policy"),
                 "turns_count": len(sample_data.get("turns", [])),
                 "turns": sample_data.get("turns", []),
                 "processing_time": time.time() - self.sample_start_time if self.sample_start_time else None
